@@ -150,14 +150,14 @@ Each task below gives the repo's specifics; these steps are the same in each.
 
 ### Task 9: review rounds
 
-- [ ] **Step 1:** Round 1 reviews all eight diffs (`git diff origin/<default>...break-check-5` in each worktree) with two lenses, one subagent each: engineering-principles rule by rule (each profile against the output kept from step 1 of the recipe, the watched paths, the test edits), and writing-for-agents (each row, kinfield's `AGENTS.md`, contract.md's line). Each later round reviews only each repo's commits since its last round, the brief listing every earlier ruling as standing. A repo stops at its first round clean on both lenses.
-- [ ] **Step 2:** Record each round under "Review rounds" below, in one form, passed to the reviewers as a standing ruling: `Round <n> <repos> (<shas>): <lens> (<n> Important, <n> Minor), fixed: <repo> <file> says <what>; … .` per lens, or `Round <n> <repos> (<shas>): clean on both.`
+- [x] **Step 1:** Round 1 reviews all eight diffs (`git diff origin/<default>...break-check-5` in each worktree) with two lenses, one subagent each: engineering-principles rule by rule (each profile against the output kept from step 1 of the recipe, the watched paths, the test edits), and writing-for-agents (each row, kinfield's `AGENTS.md`, contract.md's line). Each later round reviews only each repo's commits since its last round, the brief listing every earlier ruling as standing. A repo stops at its first round clean on both lenses.
+- [x] **Step 2:** Record each round under "Review rounds" below, in one form, passed to the reviewers as a standing ruling: `Round <n> <repos> (<shas>): <lens> (<n> Important, <n> Minor), fixed: <repo> <file> says <what>; … .` per lens, or `Round <n> <repos> (<shas>): clean on both.`
 
 ### Task 10: pull requests
 
-- [ ] **Step 1:** Push each branch and open its PR, described to `cadre:pr-description` and titled as Global Constraints say. Its check paragraph quotes the runner's two lines, where the patterns came from (the failing and non-compiling runs), and that `--table origin/<default>` printed no row; rooms-app's and admin-app's say why `codegen/` isn't watched (Tasks 4 and 5). No Break checks part: the change adds or changes no branch (`cadre:pr-description`).
-- [ ] **Step 2:** Read each PR's CI (`gh pr checks`); where GitHub Actions billing blocks a job, run its steps locally and say so in the PR.
-- [ ] **Step 3:** Set the spec's Increment 5 status line to `- [x]` with the eight PR links, push it on the marketplace branch, and append progress and gotchas to the progress notes.
+- [x] **Step 1:** Push each branch and open its PR, described to `cadre:pr-description` and titled as Global Constraints say. Its check paragraph quotes the runner's two lines, where the patterns came from (the failing and non-compiling runs), and that `--table origin/<default>` printed no row; rooms-app's and admin-app's say why `codegen/` isn't watched (Tasks 4 and 5). No Break checks part: the change adds or changes no branch (`cadre:pr-description`).
+- [x] **Step 2:** Read each PR's CI (`gh pr checks`); where GitHub Actions billing blocks a job, run its steps locally and say so in the PR.
+- [x] **Step 3:** Set the spec's Increment 5 status line to `- [x]` with the eight PR links, push it on the marketplace branch, and append progress and gotchas to the progress notes.
 
 ## Plan review record
 
