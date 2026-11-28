@@ -4,7 +4,7 @@
 
 **Goal:** colette-api, kinfield, colette-app, rooms-app, admin-app, club-mobile, cadre_marketplace and colette-marketplace each break their branches with engineering-review's runner, from a committed `.break-check.json`, and their `AGENTS.md` Skills table lists `engineering-review:break-check`, so `cadre:writing-plans` writes the break check into their plans.
 
-**Architecture:** one PR per repo, each in its own worktree cut from the repo's default branch, each carrying the same four things (spec, "Each repo's adoption"): `.break-check.json`, the Skills-table row (and the agent-skills test's row count), `.breaks/` in `.gitignore`, and one real branch broken and caught through the installed runner. Each profile's patterns are written from that suite's real output: one failing test and one that doesn't compile, read before the profile is written. The marketplace PR also holds this plan and the spec's status line.
+**Architecture:** one PR per repo, each in its own worktree cut from the repo's default branch, each carrying the same four things (spec, "Each repo's adoption"): `.break-check.json`, the Skills-table row (and the agent-skills test's row count), `.breaks/` in `.gitignore`, and one real branch broken and caught through the installed runner. Each profile's patterns are written from that suite's real output: one failing test and one that doesn't compile, read before the profile is written. The marketplace PR also holds this plan, and Task 10 sets the spec's status line on it.
 
 **Tech Stack:** JSON, Markdown; ExUnit (colette-api, kinfield), Vitest (colette-app, rooms-app, admin-app), `flutter test` (club-mobile), Python `unittest` and Minitest (cadre_marketplace), Deno test (colette-marketplace). The runner is Ruby 3.2+.
 
@@ -31,7 +31,7 @@ Every subagent brief names them.
 - Each repo's worktree is `~/Code/<repo>/.claude/worktrees/break-check-5`, branch `break-check-5`, cut from `origin/<default>` (club-mobile: `master`; the others: `main`). `.claude/worktrees/` is git-excluded in every repo. Biome ignores `**/.claude`, so lint named paths, not `./`. Mix runs through `mise exec --`.
 - A profile's `command` runs its tests in a fixed order and takes `{files}` as one whole argument after the program. An ExUnit profile takes `{partition}` in `env` as `MIX_TEST_PARTITION`, so its breaks run in their own database (cadre's shape); breaks here use `--partition 51`. The databases its test alias creates (`colette_test51`, `colette_oban_test51`, `kinfield_test51`) stay, as every partitioned `mix test` leaves its own.
 - Each profile's `watched` lists every existing path that holds the suite's branches, and no generated code. The runner has no exclude field (an unknown key is refused), so where generated code sits beside hand-written code (`app/generated/`, `src/generated/`, `lib/l10n/`), `watched` lists the hand-written folders and root files one by one. Co-located test files under a watched folder are listed by `--uncovered` and hold no branch to break.
-- No repo runner, no change to the runner. The only change under `plugins/engineering-review/` is contract.md's lead line in Task 7, which bumps engineering-review to 0.24.1 (`plugin.json`, `marketplace.json`).
+- No repo runner, no change to the runner. The only change under `plugins/engineering-review/` is contract.md's lead line and its example's `env` in Task 7, which bumps engineering-review to 0.24.1 (`plugin.json`, `marketplace.json`).
 - Writes outside the repos' worktrees (a main checkout, `~/.claude`) wait for David's yes.
 - Commit subjects: `chore: break branches with engineering-review's runner` in the seven team repos (their Conventional Commits); `Break check (5/5): …` here. PR titles: `Break check (5/5): <repo> breaks its branches with the shared runner`. Not tracked in Cadre: no Cadre line.
 - Each repo's own checks pass before each commit (named per task).
@@ -97,7 +97,7 @@ Each task below gives the repo's specifics; these steps are the same in each.
 
 **Files:** Create `.break-check.json`; modify `.gitignore`, `AGENTS.md`, `src/__tests__/agent-skills.test.ts` (`TABLE_ROWS = 16` → `17`).
 
-- Profile `vitest`: `["bunx", "vitest", "run", "{files}"]`, `env` `{"TZ": "UTC", "NO_COLOR": "1"}` (the `test` script's `TZ`), `watched` `src/app`, `src/components`, `src/graphql`, `src/i18n`, `src/lib`, `src/styles`, `src/instrumentation-client.ts`, `src/instrumentation.ts`, `src/proxy.ts` (not `src/generated`, not `src/__tests__`, not the types-only `src/interfaces` and `src/types.ts`; not `codegen/`, which its Vitest `include` of `src/**/__tests__` can't reach), as Task 3 otherwise; its output (Vitest 4) was read and matches Task 3's patterns.
+- Profile `vitest`: `["bunx", "vitest", "run", "{files}"]`, `env` `{"TZ": "UTC", "NO_COLOR": "1"}` (the `test` script's `TZ`), `watched` `src/app`, `src/components`, `src/graphql`, `src/i18n`, `src/lib`, `src/styles`, `src/instrumentation-client.ts`, `src/instrumentation.ts`, `src/proxy.ts`, `src/types.ts` (its type guards hold branches; not `src/generated`, not `src/__tests__`, not the types-only `src/interfaces`; not `codegen/`, which its Vitest `include` of `src/**/__tests__` can't reach), as Task 3 otherwise; its output (Vitest 4) was read and matches Task 3's patterns.
 - Checks: `bun run test`, `bun run typecheck`, `bun run lint`, `bunx prettier --check` on the changed files.
 - PR: `colette-club/rooms-app`, base `main`.
 
@@ -133,9 +133,9 @@ Each task below gives the repo's specifics; these steps are the same in each.
 - contract.md line 52 says "This one is the cadre marketplace's, which breaks the runner's own code:", which stops being true. It becomes "This one holds a single profile:", and the example gains `"env": { "SEED": "0" }`, which the fixed-order rule under it asks for (no test pins either). Version 0.24.1 in both files.
 - The check runs once per new or changed profile: `--profile unittest` on a `check_plugin.py` branch, `--profile minitest` on a `script/check_version_bumps.rb` branch, each with its `doesn't compile` break.
 - Checks: the five in `AGENTS.md`'s Checks.
-- PR: `djeusette/cadre_marketplace`, base `main`. Status line `- [x]` with this PR and the other seven links, set once all eight are open.
+- PR: `djeusette/cadre_marketplace`, base `main`.
 
-- [x] **Done:** the recipe ran; the check caught its branch and read its syntax break as `doesn't compile`; committed on `break-check-5`.
+- [x] **Done:** the recipe ran; the check caught its `unittest` and `minitest` branches and read their syntax breaks as `doesn't compile`; committed on `claude/break-check-5-859881`.
 
 ### Task 8: colette-marketplace (Deno test)
 
@@ -155,7 +155,7 @@ Each task below gives the repo's specifics; these steps are the same in each.
 
 ### Task 10: pull requests
 
-- [ ] **Step 1:** Push each branch and open its PR, described to `cadre:pr-description` and titled as Global Constraints say. Its check paragraph quotes the runner's two lines, where the patterns came from (the failing and non-compiling runs), and that `--table origin/<default>` printed no row. No Break checks part: the change adds or changes no branch (`cadre:pr-description`).
+- [ ] **Step 1:** Push each branch and open its PR, described to `cadre:pr-description` and titled as Global Constraints say. Its check paragraph quotes the runner's two lines, where the patterns came from (the failing and non-compiling runs), and that `--table origin/<default>` printed no row; rooms-app's and admin-app's say why `codegen/` isn't watched (Tasks 4 and 5). No Break checks part: the change adds or changes no branch (`cadre:pr-description`).
 - [ ] **Step 2:** Read each PR's CI (`gh pr checks`); where GitHub Actions billing blocks a job, run its steps locally and say so in the PR.
 - [ ] **Step 3:** Set the spec's Increment 5 status line to `- [x]` with the eight PR links, push it on the marketplace branch, and append progress and gotchas to the progress notes.
 
@@ -165,4 +165,5 @@ Each task below gives the repo's specifics; these steps are the same in each.
 
 ## Review rounds
 
-- Round 1 all eight repos (e68bfa1..160716a, 2dfb80e65, b015b904, 1eaca32c, 13a163e3, 303c7dff, 803eea63, ee62491): engineering-principles (1 Important, 3 Minor), fixed: cadre_marketplace `.break-check.json` says `IndentationError`/`TabError` are compile errors and sets `PYTHONDONTWRITEBYTECODE`; colette-app, rooms-app, admin-app `.break-check.json` say types-only paths are not watched and colette-app watches its `codegen/*.ts`. writing-for-agents (1 Important, 4 Minor), fixed: contract.md says "This one holds a single profile:" with `SEED`; kinfield `AGENTS.md` says its other rules are in `CLAUDE.md`, and `CLAUDE.md` imports it above "Which rules win"; this plan says Tasks 1–8 are done and names the status line only in Task 10; colette-api's commit message says "it also takes doctest failures".
+- Round 1 all eight repos (cadre_marketplace e68bfa1..160716a, colette-api 2dfb80e65, kinfield b015b904, colette-app 1eaca32c, rooms-app 13a163e3, admin-app 303c7dff, club-mobile 803eea63, colette-marketplace ee62491): engineering-principles (1 Important, 3 Minor), fixed: cadre_marketplace `.break-check.json` says `IndentationError`/`TabError` are compile errors and sets `PYTHONDONTWRITEBYTECODE`; colette-app, rooms-app, admin-app `.break-check.json` say types-only paths are not watched and colette-app watches its `codegen/*.ts`, while rooms-app's and admin-app's PRs say why theirs isn't watched. writing-for-agents (1 Important, 4 Minor), fixed: contract.md says "This one holds a single profile:" with `SEED`; kinfield `AGENTS.md` says its other rules are in `CLAUDE.md`, and `CLAUDE.md` imports it above "Which rules win"; this plan says Tasks 1–8 are done and names the status line only in Task 10; colette-api's commit message says "it also takes doctest failures". club-mobile and colette-marketplace: clean on both, done.
+- Round 2 (cadre_marketplace 160716a..ff64156, colette-api d7f2dcf14, kinfield b015b904..eeeb1613, colette-app 1eaca32c..e0cf2f80, rooms-app 13a163e3..c9ac2b1b, admin-app 303c7dff..c3271d31): engineering-principles (1 Important, 0 Minor), fixed: rooms-app `.break-check.json` says `src/types.ts`, whose type guards hold branches, is watched. writing-for-agents (1 Important, 5 Minor), fixed: this plan names the status line only in Task 10, says Task 7 caught two profiles' branches on `claude/break-check-5-859881`, that contract.md's example gains `env`, and that rooms-app's and admin-app's PRs say why `codegen/` isn't watched, and names each round-1 sha's repo; kinfield's commit subject says CLAUDE.md imports AGENTS.md. colette-api, colette-app, admin-app: clean on both, done.
