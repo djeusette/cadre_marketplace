@@ -49,13 +49,14 @@ Every command reads `.break-check.json` first, and exits 2 when it is missing or
 
 ## .break-check.json
 
-At the repository root, committed. It holds the repository's settings, so the runner is the same everywhere. This one is the cadre marketplace's, which breaks the runner's own code:
+At the repository root, committed. It holds the repository's settings, so the runner is the same everywhere. This one holds a single profile:
 
 ```json
 {
   "profiles": {
     "minitest": {
       "command": ["ruby", "-e", "ARGV.each { require File.expand_path(_1) }", "{files}"],
+      "env": { "SEED": "0" },
       "failing_test": "^\\s+\\d+\\) (?:Failure|Error):\\n(\\S+#test_\\w+)",
       "compile_error": "SyntaxError",
       "timeout": 120,

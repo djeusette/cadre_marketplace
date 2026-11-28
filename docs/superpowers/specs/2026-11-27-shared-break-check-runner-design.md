@@ -191,4 +191,4 @@ The stacks: ExUnit (cadre, colette-api, kinfield's umbrella with its two partiti
 - **Deployable alone:** each repo's PR is its own; a repo not yet switched plans as today.
 - **Consumers:** each repo's own sessions.
 - **Code files:** 1 or 2 per repo — `.break-check.json`, `.gitignore` (the Skills table and its test are docs and tests).
-- [ ] Not shipped
+- [x] PR #47, colette-club/colette-api#2365, djeusette/kinfield#61, colette-club/colette-app#326, colette-club/rooms-app#708, colette-club/admin-app#765, colette-club/club-mobile#223, colette-club/colette-marketplace#52
