@@ -1,12 +1,24 @@
 {
+  "default": "minitest",
   "profiles": {
     "minitest": {
       "command": ["ruby", "-e", "ARGV.each { require File.expand_path(_1) }", "{files}"],
+      "env": { "LANG": "en_US.UTF-8", "SEED": "0" },
       "failing_test": "^\\s+\\d+\\) (?:Failure|Error):\\n(\\S+#test_\\w+)",
       "compile_error": "SyntaxError",
       "timeout": 120,
-      "watched": ["plugins/engineering-review/scripts/break_check.rb", "plugins/engineering-review/scripts/break_check"],
+      "watched": ["plugins/engineering-review/scripts/break_check.rb", "plugins/engineering-review/scripts/break_check", "script", "plugins/cadre/skills/cadre/design_link.rb", "plugins/cadre/skills/cadre/skills_table.rb"],
       "noise": "\\A\\s*(?:#(?!\\{).*|end|\\)|\\]|\\}|)\\s*\\z"
+    },
+    "unittest": {
+      "command": ["python3", "-c", "import os, sys, unittest\nsuite = unittest.TestSuite()\nfor path in sys.argv[1:]:\n    folder, name = os.path.split(os.path.abspath(path))\n    sys.path.insert(0, folder)\n    suite.addTests(unittest.defaultTestLoader.loadTestsFromName(name.removesuffix(\".py\")))\nsys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())\n", "{files}"],
+      "failing_test": "^(?:FAIL|ERROR): (\\w+ \\([\\w.]+\\))",
+      "compile_error": "SyntaxError",
+      "timeout": 120,
+      "watched": ["plugins/engineering-review/scripts/check_plugin.py", "plugins/engineering-review/scripts/guard_reader_bash.py"],
+      "noise": "\\A\\s*(?:#.*|[)\\]}]+,?|)\\s*\\z",
+      "doc_open": "\\A\\s*[rRbBuU]?\"\"\"",
+      "doc_close": "\"\"\"\\s*\\z"
     }
   }
 }

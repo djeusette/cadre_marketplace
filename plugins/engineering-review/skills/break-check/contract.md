@@ -49,7 +49,7 @@ Every command reads `.break-check.json` first, and exits 2 when it is missing or
 
 ## .break-check.json
 
-At the repository root, committed. It holds the repository's settings, so the runner is the same everywhere. This one is the cadre marketplace's, which breaks the runner's own code:
+At the repository root, committed. It holds the repository's settings, so the runner is the same everywhere. This one holds a single profile, the one the cadre marketplace breaks the runner's own code with:
 
 ```json
 {
