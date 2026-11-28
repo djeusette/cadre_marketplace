@@ -70,6 +70,8 @@ Each task below gives the repo's specifics; these steps are the same in each.
 - Checks: `mise exec -- mix precommit`.
 - PR: `colette-club/colette-api`, base `main`.
 
+- [x] **Done:** the recipe ran; the check caught its branch and read its syntax break as `doesn't compile`; committed on `break-check-5`.
+
 ### Task 2: kinfield (ExUnit umbrella)
 
 **Files:** Create `.break-check.json`, `AGENTS.md`; modify `.gitignore`, `CLAUDE.md`.
@@ -79,29 +81,37 @@ Each task below gives the repo's specifics; these steps are the same in each.
 - Checks: `mise exec -- mix precommit`.
 - PR: `djeusette/kinfield`, base `main`.
 
+- [x] **Done:** the recipe ran; the check caught its branch and read its syntax break as `doesn't compile`; committed on `break-check-5`.
+
 ### Task 3: colette-app (Vitest 3)
 
 **Files:** Create `.break-check.json`; modify `.gitignore`, `AGENTS.md`, `tests/agent-skills.test.ts` (`TABLE_ROWS = 17` → `18`).
 
-- Profile `vitest`: `["bunx", "vitest", "run", "{files}"]` (the config sets `globals`), `env` `{"NO_COLOR": "1"}`, `failing_test` `^ FAIL  \S+ > (.+)$`, `compile_error` `Transform failed with|Failed to parse source` (Vitest strips types without checking them, so only a syntax error fails to compile), `watched` every entry of `app/` but `generated/` and the `.d.ts`/CSS/test files: `app/components`, `app/graphql`, `app/hooks`, `app/i18n`, `app/routes`, `app/types`, `app/utils`, `app/constants.ts`, `app/entry.client.tsx`, `app/entry.server.tsx`, `app/root.tsx`, `app/routes.ts`, `app/serialize-from.ts`. TypeScript `noise`: comment lines, closing brackets (`});`), JSX closing tags; `doc_open`/`doc_close` for `/* … */`.
+- Profile `vitest`: `["bunx", "vitest", "run", "{files}"]` (the config sets `globals`), `env` `{"NO_COLOR": "1"}`, `failing_test` `^ FAIL  \S+ > (.+)$`, `compile_error` `Transform failed with|Failed to parse source` (Vitest strips types without checking them, so only a syntax error fails to compile), `watched` every entry of `app/` but `generated/` and the `.d.ts`/CSS/test files: `app/components`, `app/graphql`, `app/hooks`, `app/i18n`, `app/routes`, `app/utils`, `app/constants.ts`, `app/entry.client.tsx`, `app/entry.server.tsx`, `app/root.tsx`, `app/routes.ts`, `app/serialize-from.ts`, and the hand-written `codegen/**/*.ts` one by one (the compiled `.js` sits beside them; Vitest's default `include` reaches a test there). `app/types` holds only a `.d.ts`. TypeScript `noise`: comment lines, closing brackets (`});`), JSX closing tags; `doc_open`/`doc_close` for `/* … */`.
 - Checks: `bun run test`, `bun run typecheck`, `bunx @biomejs/biome check` on the changed files.
 - PR: `colette-club/colette-app`, base `main`.
+
+- [x] **Done:** the recipe ran; the check caught its branch and read its syntax break as `doesn't compile`; committed on `break-check-5`.
 
 ### Task 4: rooms-app (Vitest 4)
 
 **Files:** Create `.break-check.json`; modify `.gitignore`, `AGENTS.md`, `src/__tests__/agent-skills.test.ts` (`TABLE_ROWS = 16` → `17`).
 
-- Profile `vitest`: `["bunx", "vitest", "run", "{files}"]`, `env` `{"TZ": "UTC", "NO_COLOR": "1"}` (the `test` script's `TZ`), `watched` `src/app`, `src/components`, `src/graphql`, `src/i18n`, `src/interfaces`, `src/lib`, `src/styles`, `src/instrumentation-client.ts`, `src/instrumentation.ts`, `src/proxy.ts`, `src/types.ts` (not `src/generated`, not `src/__tests__`), as Task 3 otherwise; its output (Vitest 4) was read and matches Task 3's patterns.
+- Profile `vitest`: `["bunx", "vitest", "run", "{files}"]`, `env` `{"TZ": "UTC", "NO_COLOR": "1"}` (the `test` script's `TZ`), `watched` `src/app`, `src/components`, `src/graphql`, `src/i18n`, `src/lib`, `src/styles`, `src/instrumentation-client.ts`, `src/instrumentation.ts`, `src/proxy.ts` (not `src/generated`, not `src/__tests__`, not the types-only `src/interfaces` and `src/types.ts`; not `codegen/`, which its Vitest `include` of `src/**/__tests__` can't reach), as Task 3 otherwise; its output (Vitest 4) was read and matches Task 3's patterns.
 - Checks: `bun run test`, `bun run typecheck`, `bun run lint`, `bunx prettier --check` on the changed files.
 - PR: `colette-club/rooms-app`, base `main`.
+
+- [x] **Done:** the recipe ran; the check caught its branch and read its syntax break as `doesn't compile`; committed on `break-check-5`.
 
 ### Task 5: admin-app (Vitest 3)
 
 **Files:** Create `.break-check.json`; modify `.gitignore`, `AGENTS.md`, `tests/agent-skills.test.ts` (`TABLE_ROWS = 14` → `15`).
 
-- Profile `vitest`: `["bunx", "vitest", "run", "{files}"]`, `env` `{"TZ": "UTC", "NO_COLOR": "1"}`, `watched` `app/components`, `app/graphql`, `app/hooks`, `app/layouts`, `app/routes`, `app/types`, `app/utils`, `app/constants.tsx`, `app/entry.client.tsx`, `app/entry.server.tsx`, `app/root.tsx`, `app/routes.ts`, `app/types.ts` (not `app/generated`, not `app/test`), as Task 3 otherwise.
+- Profile `vitest`: `["bunx", "vitest", "run", "{files}"]`, `env` `{"TZ": "UTC", "NO_COLOR": "1"}`, `watched` `app/components`, `app/graphql`, `app/hooks`, `app/layouts`, `app/routes`, `app/utils`, `app/constants.tsx`, `app/entry.client.tsx`, `app/entry.server.tsx`, `app/root.tsx`, `app/routes.ts` (not `app/generated`, not `app/test`, not the types-only `app/types` and `app/types.ts`; not `codegen/`, which its Vitest `include` of `tests/` and `app/` can't reach), as Task 3 otherwise.
 - Checks: `bun run test`, `bun run typecheck`, biome on the changed files.
 - PR: `colette-club/admin-app`, base `main`.
+
+- [x] **Done:** the recipe ran; the check caught its branch and read its syntax break as `doesn't compile`; committed on `break-check-5`.
 
 ### Task 6: club-mobile (`flutter test`)
 
@@ -111,17 +121,21 @@ Each task below gives the repo's specifics; these steps are the same in each.
 - Checks: `flutter analyze`, `dart format --set-exit-if-changed test/agent_skills_test.dart`, `flutter test test/agent_skills_test.dart` plus the check's test file.
 - PR: `colette-club/club-mobile`, base `master`.
 
+- [x] **Done:** the recipe ran; the check caught its branch and read its syntax break as `doesn't compile`; committed on `break-check-5`.
+
 ### Task 7: cadre_marketplace (Python `unittest`, Minitest)
 
-**Files:** Modify `.break-check.json`, `AGENTS.md` (row after `engineering-principles`), `plugins/engineering-review/skills/break-check/contract.md:52`, `plugins/engineering-review/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (0.24.0 → 0.24.1), the spec's Increment 5 status line; create this plan. No agent-skills test here.
+**Files:** Modify `.break-check.json`, `AGENTS.md` (row after `engineering-principles`), `plugins/engineering-review/skills/break-check/contract.md:52`, `plugins/engineering-review/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (0.24.0 → 0.24.1); create this plan. No agent-skills test here.
 
-- Profile `unittest`, new: `python3 -m unittest <path>` turns a path into a dotted module name, and `plugins/engineering-review` holds a hyphen, so the command loads each file by name from its folder: `["python3", "-c", "<loader>", "{files}"]`, where the loader puts each file's folder first on `sys.path` (`test_check_plugin.py` imports `check_plugin`), loads it with `unittest.defaultTestLoader.loadTestsFromName(<module>)`, runs the suite with `TextTestRunner(verbosity=2)` and exits 1 unless it was successful. `failing_test` `^(?:FAIL|ERROR): (\w+ \([\w.]+\))`. `compile_error` the bare word `SyntaxError`, unanchored: `test_guard_reader_bash.py` runs the hook as a subprocess, so the hook's syntax error shows only inside a quoted assertion message. `watched` `check_plugin.py` and `guard_reader_bash.py`, Python `noise`, `doc_open`/`doc_close` for `"""`.
+- Profile `unittest`, new: `python3 -m unittest <path>` turns a path into a dotted module name, and `plugins/engineering-review` holds a hyphen, so the command loads each file by name from its folder: `["python3", "-c", "<loader>", "{files}"]`, where the loader puts each file's folder first on `sys.path` (`test_check_plugin.py` imports `check_plugin`), loads it with `unittest.defaultTestLoader.loadTestsFromName(<module>)`, runs the suite with `TextTestRunner(verbosity=2)` and exits 1 unless it was successful. `env` `PYTHONDONTWRITEBYTECODE` `1` (the runner restores a file within the second, and Python would reuse the broken run's `.pyc`). `failing_test` `^(?:FAIL|ERROR): (\w+ \([\w.]+\))`. `compile_error` `\b(?:Syntax|Indentation|Tab)Error\b`, unanchored: `test_guard_reader_bash.py` runs the hook as a subprocess, so the hook's compile error shows only inside a quoted assertion message. `watched` `check_plugin.py` and `guard_reader_bash.py`, Python `noise`, `doc_open`/`doc_close` for `"""`.
 - Profile `minitest`: unchanged, except `watched` gains `script` and the two scripts of `plugins/cadre/skills/cadre` (`design_link.rb`, `skills_table.rb`; the folder's `.md` files hold no branch), and `env` gains `LANG` `en_US.UTF-8` (AGENTS.md: without it `plugin_test.rb` dies) and `SEED` `0` (Minitest shuffles otherwise) *(my call: the contract's `watched` is every path that holds the suite's branches)*. Both test files' failures match the existing `failing_test`.
 - `"default": "minitest"`, so a ledger line without `profile` (written before 0.24.0) still replays with the profile that made it.
-- contract.md line 52 says "This one is the cadre marketplace's, which breaks the runner's own code:", which stops being true. It becomes "This one holds a single profile, the one the cadre marketplace breaks the runner's own code with:" (no test pins it). Version 0.24.1 in both files.
+- contract.md line 52 says "This one is the cadre marketplace's, which breaks the runner's own code:", which stops being true. It becomes "This one holds a single profile:", and the example gains `"env": { "SEED": "0" }`, which the fixed-order rule under it asks for (no test pins either). Version 0.24.1 in both files.
 - The check runs once per new or changed profile: `--profile unittest` on a `check_plugin.py` branch, `--profile minitest` on a `script/check_version_bumps.rb` branch, each with its `doesn't compile` break.
 - Checks: the five in `AGENTS.md`'s Checks.
 - PR: `djeusette/cadre_marketplace`, base `main`. Status line `- [x]` with this PR and the other seven links, set once all eight are open.
+
+- [x] **Done:** the recipe ran; the check caught its branch and read its syntax break as `doesn't compile`; committed on `break-check-5`.
 
 ### Task 8: colette-marketplace (Deno test)
 
@@ -132,10 +146,12 @@ Each task below gives the repo's specifics; these steps are the same in each.
 - Checks: `ruby test/agent_skills_test.rb`, `deno test --allow-read --allow-write --allow-run --allow-env plugins/elixir-phoenix-conventions/scripts/lib/`.
 - PR: `colette-club/colette-marketplace`, base `main`. Its `plugins/` don't change, so no plugin bump.
 
+- [x] **Done:** the recipe ran; the check caught its branch and read its syntax break as `doesn't compile`; committed on `break-check-5`.
+
 ### Task 9: review rounds
 
 - [ ] **Step 1:** Round 1 reviews all eight diffs (`git diff origin/<default>...break-check-5` in each worktree) with two lenses, one subagent each: engineering-principles rule by rule (each profile against the output kept from step 1 of the recipe, the watched paths, the test edits), and writing-for-agents (each row, kinfield's `AGENTS.md`, contract.md's line). Each later round reviews only each repo's commits since its last round, the brief listing every earlier ruling as standing. A repo stops at its first round clean on both lenses.
-- [ ] **Step 2:** Record each round here, in one form, passed to the reviewers as a standing ruling: `Round <n> <repo> (<sha>): <lens> (<n> Important, <n> Minor), fixed: <file> says <what>.` or `Round <n> <repo> (<sha>): clean on both.`
+- [ ] **Step 2:** Record each round under "Review rounds" below, in one form, passed to the reviewers as a standing ruling: `Round <n> <repos> (<shas>): <lens> (<n> Important, <n> Minor), fixed: <repo> <file> says <what>; … .` per lens, or `Round <n> <repos> (<shas>): clean on both.`
 
 ### Task 10: pull requests
 
@@ -146,3 +162,7 @@ Each task below gives the repo's specifics; these steps are the same in each.
 ## Plan review record
 
 - Fable (2026-11-28): 1 Critical (kinfield's table must be in `AGENTS.md`), 6 Important (no Break checks rows for a config-only change; `plugins/cadre/skills/cadre` holds prose; generated code and co-located tests under `watched`; colette-marketplace's `minitest` proof can't replay; Minitest needs `SEED`; name the Deno command), 7 Minor (warnings-as-errors compile failures, `dirname $R`, existing branches, line 30, contract.md wording, partition databases, the loader checked). All folded in.
+
+## Review rounds
+
+- Round 1 all eight repos (e68bfa1..160716a, 2dfb80e65, b015b904, 1eaca32c, 13a163e3, 303c7dff, 803eea63, ee62491): engineering-principles (1 Important, 3 Minor), fixed: cadre_marketplace `.break-check.json` says `IndentationError`/`TabError` are compile errors and sets `PYTHONDONTWRITEBYTECODE`; colette-app, rooms-app, admin-app `.break-check.json` say types-only paths are not watched and colette-app watches its `codegen/*.ts`. writing-for-agents (1 Important, 4 Minor), fixed: contract.md says "This one holds a single profile:" with `SEED`; kinfield `AGENTS.md` says its other rules are in `CLAUDE.md`, and `CLAUDE.md` imports it above "Which rules win"; this plan says Tasks 1–8 are done and names the status line only in Task 10; colette-api's commit message says "it also takes doctest failures".
