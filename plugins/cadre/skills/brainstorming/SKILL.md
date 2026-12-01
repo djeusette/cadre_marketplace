@@ -17,7 +17,7 @@ You brainstorm the feature with the person through `superpowers:brainstorming`, 
 Invoke `superpowers:brainstorming` with the person's request, and with the spec the person or "Create a project" names, when there is one. When what it loads has no builder check, it is older than 7.0: tell the person to update the `superpowers` plugin, and stop. Otherwise follow it as written: its conversation, playback, visual companion, written design, builder check and approval gate. Invoke it directly from this skill, so "The handoff" below runs. The rules in this skill add to it. Where they differ from it, they win:
 
 - **Size.** A feature always gets a written spec, even when it fits in one milestone.
-- **Ground to cover.** Add the repos it touches, which one must deploy first, and the apps that use what changes. Name the apps of a repo that has several, such as an API on Fly and a frontend on Vercel, with the API first, so a milestone's `repos` can hold `repo/app` steps.
+- **Ground to cover.** Add the repos it touches, which one must deploy first, and the apps that use what changes. Name the apps of a repo that has several, such as an API on Fly and a frontend on Vercel, in deploy order, so a milestone's `repos` can hold `repo/app` steps.
 - **Recon.** Read the current repo's code without asking, to ground your questions and size the milestones, and say so in your next message. Ask before reading anything outside it; for a repo you can't read, mark its code-file count as your guess.
 - **Skipping the questions.** When the person says to skip the questions, the brainstorm still ends with the spec: write it from what they said, mark every open point as your call, skip the builder check, and ask them once to approve the spec, with its milestones and your calls.
 - **The written design** is the feature spec below.
@@ -30,7 +30,7 @@ Each milestone is one increment of the feature, a *vertical slice*: the smallest
 - ships one feature: no unrelated fix or refactor, no code the feature doesn't use yet, nothing that could ship on its own first;
 - deploys on its own: it works while the previous version still runs during the rollout, so no column the running version uses is dropped or renamed; what is unfinished stays out of users' reach; and a rollback loses no data;
 - changes a contract other apps use, such as an API field or endpoint, an error, an event or webhook payload or a shared table, by *expand–contract*: add the new, move every consumer, and remove the old only once no deployed consumer uses it, installed mobile app versions included;
-- names its consumers: every frontend and app that depends on what changes, whether each must change, and the deploy order, with the repo that must deploy first listed first;
+- names its consumers: every frontend and app that depends on what changes, whether each must change, and the deploy order: the step that works with either version of the others deploys first, so no step waits on a later one; when no step works with the others' previous version, the milestone doesn't deploy alone, so cut it again by expand–contract;
 - may rely on earlier milestones, never on a later one;
 - moves the end goal forward: the milestones are the path to it, not slices cut from a finished design afterwards.
 
@@ -64,7 +64,7 @@ Title it `# <Feature> — design`, with the line under it that says it is tracke
 
 - **Delivers:** <what someone can do once it is deployed>
 - **Deployable alone:** <what stays hidden or behind a flag; how contracts other apps use stay compatible; what runs while the previous version is still deployed>
-- **Consumers:** <the frontends and apps that must change, or "none"; what deploys first>
+- **Consumers:** <the frontends and apps that must change, or "none"; what deploys first, and why it works with either version of the others>
 - **Code files:** <count> — <expected paths>
 ```
 

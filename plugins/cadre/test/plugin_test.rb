@@ -50,7 +50,7 @@ class ManifestTest < Minitest::Test
   # No place in the list is pinned: the marketplace lists other plugins too.
   def test_marketplace_lists_cadre_at_the_plugin_version
     assert_equal "./plugins/cadre", entry["source"]
-    assert_equal "0.36.0", manifest["version"]
+    assert_equal "0.37.0", manifest["version"]
     assert_equal manifest["version"], entry["version"]
   end
 
@@ -1161,6 +1161,14 @@ class PrDescriptionTest < Minitest::Test
     ["A heading line that reads exactly `## Before deploying`, then one `- [ ]` item for each", "env var or secret", "another repo to deploy first", "a manual step",
      "Cadre reads this section by name and shows the pull request as held until its items are ticked", "A change that needs nothing has no section.",
      %q{Its items are ticked as "Tick a Before deploying item" in the `cadre:cadre` skill says.}].each { |text| assert_includes before, text }
+  end
+
+  def test_before_deploying_items_are_done_before_the_deploy_and_leave_milestone_order_to_cadre
+    before = part(2)
+    ["Each item is done, and ticked, before this pull request deploys.", "another repo's pull request reads `<repo>#<n> is deployed`",
+     "The order of the steps of one Cadre milestone needs no item: Cadre shows the later step Blocked until the earlier one deploys.",
+     "Getting this pull request into the default branch, such as retargeting it or merging the pull request under it, is part of merging it, not an item."].each { |text| assert_includes before, text }
+    assert_includes skill, "- [ ] <an env var or secret to set or unset, `<repo>#<n> is deployed`, or a manual step>"
     assert_includes parts, "`## Before deploying` is the exception: its heading is exact."
     assert_includes section(skill, "## A repository's own template"), "It still holds `## Before deploying` as its own section, under that heading, and the Cadre line on a line of its own."
   end
@@ -1457,6 +1465,14 @@ class BrainstormingTest < Minitest::Test
      "two smaller", "never invent a split"].each { |text| assert_includes skill, text }
   end
 
+  def test_the_step_that_works_with_either_version_deploys_first
+    ["and the deploy order: the step that works with either version of the others deploys first, so no step waits on a later one",
+     "; when no step works with the others' previous version, the milestone doesn't deploy alone, so cut it again by expand–contract;\n",
+     "such as an API on Fly and a frontend on Vercel, in deploy order,",
+     %q{- **Consumers:** <the frontends and apps that must change, or "none"; what deploys first, and why it works with either version of the others>}].each { |text| assert_includes skill, text }
+    ["with the API first", "with the repo that must deploy first listed first"].each { |text| refute_includes skill, text }
+  end
+
   def test_a_milestone_is_a_vertical_slice_and_contracts_change_by_expand_contract
     ["a *vertical slice*", "thin and end to end", "by *expand–contract*: add the new, move every consumer"].each { |text| assert_includes skill, text }
     assert_equal 1, skill.scan("out of users' reach").size
@@ -1597,7 +1613,7 @@ class WritingPlansTest < Minitest::Test
 
   def test_the_plan_pushes_and_opens_its_pull_request
     ["The plan ends with a pull request task, which names `cadre:pr-description` among the skills it loads: it holds the rules for the title, the `Cadre:` line and the `## Before deploying` section.",
-     "It pushes the branch and opens the pull request, never a local merge."].each { |text| assert_includes run_section, text }
+     "It pushes the branch and opens the pull request into the default branch, never a local merge."].each { |text| assert_includes run_section, text }
   end
 
   def test_later_review_rounds_review_only_the_new_commits
@@ -1632,7 +1648,14 @@ class WritingPlansTest < Minitest::Test
   def test_it_asks_before_planning_after_an_unmerged_milestone
     ["Run `cadre status <slug> --json`.", "lists the project's milestones in order, not by number",
      "When an entry before `<n>`'s has a step whose `repo` is this repo and whose `pull_requests` hold none with `status` `merged` or `deployed`",
-     "that milestone's work here isn't merged yet, so this branch lacks it: name it to the person and ask whether to plan anyway"].each { |text| assert_includes milestone_section, text }
+     "that milestone's work here isn't in the default branch yet: name it to the person and ask whether to merge it first or plan without it."].each { |text| assert_includes milestone_section, text }
+    refute_includes milestone_section, "plan anyway"
+  end
+
+  def test_the_branch_builds_on_the_default_branch_alone
+    ["3. The branch builds on the default branch alone, so its pull request deploys once merged.",
+     "Do the same for any other pull request this repo's part needs that isn't merged into the default branch yet, whatever its project.",
+     "This step is done when every pull request the part needs is in the default branch, or the person chose to plan without it."].each { |text| assert_includes milestone_section, text }
   end
 
   def test_it_rechecks_the_milestone_against_the_code_as_it_is_now
