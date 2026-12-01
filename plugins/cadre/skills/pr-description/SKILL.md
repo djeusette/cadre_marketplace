@@ -28,7 +28,7 @@ When the spec can be read, `<i>` is the increment's number and `<n>` the number 
 A description holds these parts, in this order, and nothing else.
 
 1. **What it does.** A few plain sentences about the change from the user's or caller's point of view, with the ticket link when there is one.
-2. **Before deploying,** only when something must happen before the code ships: an env var or secret to set or unset, another repo to deploy first, a manual step. A heading line that reads exactly `## Before deploying`, then one `- [ ]` item for each, and nothing else: Cadre reads this section by name and shows the pull request as held until its items are ticked. Its items are ticked as "Tick a Before deploying item" in the `cadre:cadre` skill says. A change that needs nothing has no section.
+2. **Before deploying,** only when something must happen before the code ships: an env var or secret to set or unset, another repo to deploy first, a manual step. Each item is done, and ticked, before this pull request deploys. An item for another repo's pull request reads `<repo>#<n> is deployed`. The order of the steps of one Cadre milestone needs no item: Cadre shows the later step Blocked until the earlier one deploys. Getting this pull request into the default branch, such as retargeting it or merging the pull request under it, is part of merging it, not an item. A heading line that reads exactly `## Before deploying`, then one `- [ ]` item for each, and nothing else: Cadre reads this section by name and shows the pull request as held until its items are ticked. Its items are ticked as "Tick a Before deploying item" in the `cadre:cadre` skill says. A change that needs nothing has no section.
 3. **How it works,** for every change that adds or changes behaviour. A short explanation with mermaid diagrams of the path through the code: a `flowchart` for a path with branches, a `sequenceDiagram` when several actors, processes or apps take part.
    - A diagram is needed when the path crosses more than one function or module, or has branches or actors a reader must follow. A change inside one function is explained in a sentence or two.
    - The diagrams agree with the code: each step, participant and branch they show exists, in that order. A diagram may simplify; it never contradicts the code.
@@ -61,7 +61,7 @@ The check judges the content, not the heading names: the right content under oth
 
 ## Before deploying
 
-- [ ] <an env var or secret to set or unset, another repo to deploy first, or a manual step>
+- [ ] <an env var or secret to set or unset, `<repo>#<n> is deployed`, or a manual step>
 
 ## How it works
 
