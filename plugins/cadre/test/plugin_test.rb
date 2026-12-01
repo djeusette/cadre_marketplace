@@ -50,7 +50,7 @@ class ManifestTest < Minitest::Test
   # No place in the list is pinned: the marketplace lists other plugins too.
   def test_marketplace_lists_cadre_at_the_plugin_version
     assert_equal "./plugins/cadre", entry["source"]
-    assert_equal "0.37.0", manifest["version"]
+    assert_equal "0.37.1", manifest["version"]
     assert_equal manifest["version"], entry["version"]
   end
 
@@ -141,6 +141,11 @@ class SkillTest < Minitest::Test
     assert_match(/Use when/, description)
   end
 
+  # claude.ai drops angle brackets from a stored description and refuses to sync it.
+  def test_the_description_has_no_angle_brackets
+    refute_match(/[<>]/, description)
+  end
+
   def test_the_description_starts_with_cadre_and_stays_short
     assert description.start_with?("Cadre"), description
     assert_operator description.split.size, :<=, 100
@@ -148,7 +153,7 @@ class SkillTest < Minitest::Test
 
   def test_the_description_has_a_trigger_for_every_branch
     { "project.md" => "create, read, change or drop a Cadre project, milestone or spec",
-      "milestone.md" => "start a milestone (\"start milestone <project>/<n>\")",
+      "milestone.md" => "start a milestone (\"start milestone slug/n\")",
       "connect.md" => "connect a repo or mobile app to where it deploys or releases",
       "deploy.md" => "deploy a Fly or Vercel repo",
       "skills.md" => "write a repo's Skills table",

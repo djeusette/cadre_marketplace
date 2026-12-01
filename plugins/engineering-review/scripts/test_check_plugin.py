@@ -98,6 +98,26 @@ class CheckSkillTest(unittest.TestCase):
         self.assertIn("AskUserQuestion", before_errors[0])
         self.assertEqual(after_errors, [])
 
+    def test_description_must_not_hold_angle_brackets(self):
+        for description in ("Start milestone <slug. Use when asked.", "Start milestone slug>. Use when asked."):
+            with self.subTest(description=description), tempfile.TemporaryDirectory() as tmp:
+                skill_dir = Path(tmp) / "demo-skill"
+                write(skill_dir / "SKILL.md", f"---\nname: demo-skill\ndescription: {description}\n---\nBody\n")
+
+                errors = check_plugin.check_skill(skill_dir)
+
+                self.assertEqual(len(errors), 1)
+                self.assertIn("angle brackets", errors[0])
+
+    def test_description_must_not_be_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_dir = Path(tmp) / "demo-skill"
+            write(skill_dir / "SKILL.md", '---\nname: demo-skill\ndescription:\n---\nBody\n')
+
+            errors = check_plugin.check_skill(skill_dir)
+
+        self.assertEqual(errors, [f"{skill_dir / 'SKILL.md'}: empty description"])
+
 
 def description_errors(description):
     with tempfile.TemporaryDirectory() as tmp:
@@ -190,6 +210,24 @@ class CheckManifestsTest(unittest.TestCase):
 
         self.assertEqual(len(errors), 1)
         self.assertIn("0.2.0", errors[0])
+
+    def test_a_manifest_below_the_plugin_root_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugin_dir = build_plugin(root)
+            nested = write(plugin_dir / "evals" / "case" / "fixture" / ".claude-plugin" / "plugin.json", "{}")
+
+            errors = check_plugin.check_plugin(plugin_dir)
+
+        self.assertEqual(errors, [f"{nested}: plugin.json belongs only at the plugin root's .claude-plugin/"])
+
+    def test_a_plugin_json_outside_a_claude_plugin_folder_is_fixture_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugin_dir = build_plugin(root)
+            write(plugin_dir / "evals" / "_fixtures" / "app" / "plugin.json", "{}")
+
+            self.assertEqual(check_plugin.check_plugin(plugin_dir), [])
 
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
@@ -1670,6 +1708,13 @@ class SecurityLayerSourceTest(unittest.TestCase):
         self.assertEqual(cadre["source"], "./plugins/cadre")
         self.assertEqual(entry["source"]["repo"], "cloudflare/security-audit-skill")
         self.assertRegex(entry["source"]["sha"], r"^[0-9a-f]{40}$")
+
+    def test_the_security_audit_entry_declares_its_skill_because_its_repo_has_no_manifest(self):
+        marketplace = json.loads((PLUGIN_DIR.parent.parent / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        entry = next(entry for entry in marketplace["plugins"] if entry["name"] == "security-audit")
+
+        self.assertIs(entry["strict"], False)
+        self.assertEqual(entry["skills"], ["./skills/security-audit"])
 
 
 class SecurityLayerWorkflowTest(unittest.TestCase):

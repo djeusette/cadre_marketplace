@@ -145,7 +145,12 @@ def _check_name(skill_md, skill_dir, frontmatter):
 
 
 def _check_description(skill_md, frontmatter):
-    return [] if frontmatter.get("description") else [f"{skill_md}: empty description"]
+    description = frontmatter.get("description")
+    if not description:
+        return [f"{skill_md}: empty description"]
+    if re.search(r"[<>]", description):
+        return [f"{skill_md}: description holds angle brackets, which claude.ai strips and refuses to sync"]
+    return []
 
 
 def _check_tool_tokens(skill_md, body):
@@ -231,6 +236,13 @@ def check_manifests(repo_root, plugin_dir):
     if not entries:
         return [f"{marketplace_json}: no entry for plugin '{plugin.get('name')}'"]
     return _compare_entry(marketplace_json, entries[0], plugin) + _check_pinned_sources(marketplace_json, marketplace)
+
+
+def check_nested_manifests(plugin_dir):
+    """A plugin.json below the plugin root stops claude.ai syncing the marketplace."""
+    root_manifest = plugin_dir / ".claude-plugin" / "plugin.json"
+    nested = sorted(path for path in plugin_dir.rglob("plugin.json") if path.parent.name == ".claude-plugin" and path != root_manifest)
+    return [f"{path}: plugin.json belongs only at the plugin root's .claude-plugin/" for path in nested]
 
 
 def _check_pinned_sources(marketplace_json, marketplace):
@@ -648,7 +660,7 @@ def _check_reader_guard(agent_md):
 def check_plugin(plugin_dir, render=False):
     repo_root = plugin_dir.parent.parent
     skill_dirs = sorted(path for path in (plugin_dir / "skills").glob("*") if path.is_dir())
-    errors = check_manifests(repo_root, plugin_dir)
+    errors = check_manifests(repo_root, plugin_dir) + check_nested_manifests(plugin_dir)
     for skill_dir in skill_dirs:
         errors += check_skill(skill_dir) + check_description_style(skill_dir / "SKILL.md")
         for md_path in sorted(skill_dir.rglob("*.md")):

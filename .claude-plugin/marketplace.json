@@ -13,7 +13,7 @@
       "name": "cadre",
       "source": "./plugins/cadre",
       "description": "Run Cadre from Claude Code: register a feature's milestones, start them, connect repos and deploy them, tracked across repos in deploy order.",
-      "version": "0.37.0",
+      "version": "0.37.1",
       "author": {
         "name": "Colette Club"
       },
@@ -28,7 +28,7 @@
       "name": "engineering-review",
       "source": "./plugins/engineering-review",
       "description": "Language-agnostic engineering principles, a break check that proves each branch a change adds or changes has a test, and a review companion that supports human code review with explained findings, recommendations and diagrams.",
-      "version": "0.24.1",
+      "version": "0.24.2",
       "author": {
         "name": "Colette Club"
       },
@@ -44,6 +44,10 @@
     },
     {
       "name": "security-audit",
+      "strict": false,
+      "skills": [
+        "./skills/security-audit"
+      ],
       "source": {
         "source": "github",
         "repo": "cloudflare/security-audit-skill",
