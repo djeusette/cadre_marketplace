@@ -613,11 +613,11 @@ class SkillTest < Minitest::Test
   end
 
   def test_it_checks_the_design_before_the_first_task
-    assert_includes track_section, %q{- Before building the plan's first task, check the design of `<slug>`, the project the line under its title names, as "Check the design" says. The session running the plan checks, not a subagent handed one task.}
+    assert_includes track_section, %q{- Before building the first task you build in this session, check the design of `<slug>`, the project the line under its title names, as "Check the design" says. The session running the plan checks, not a subagent handed one task.}
   end
 
   def test_a_pending_design_stops_until_the_person_says_to_go_on
-    ["Run `cadre status <slug> --json` and read its `design`.",
+    ["Otherwise, run `cadre status <slug> --json` and read its `design`.",
      "When its `state` is `pending`, nobody has validated the project's design yet:",
      "`approvals` of `required`", "its `canvas_url`", "its `project_url`, where they approve it",
      "Tell them you go on when they say so, then stop until they do.",
@@ -627,9 +627,10 @@ class SkillTest < Minitest::Test
   end
 
   def test_the_persons_word_on_the_design_covers_the_milestone_for_the_session
-    ["The person's word to go on covers that milestone for the rest of the session",
-     %q{skip this check when `cadre:writing-plans` runs steps of "Start a milestone" again after a split or a spec change, and when the plan it wrote is executed in the same session.},
+    ["Once the person has said to go on for this milestone in this session, skip this check,",
+     %q{as when `cadre:writing-plans` runs steps of "Start a milestone" again after a split or a spec change, or when the plan it wrote is executed in the same session.},
      "A new session checks again."].each { |text| assert_includes design_check, text }
+    assert_operator design_check.index("skip this check"), :<, design_check.index("Otherwise, run `cadre status <slug> --json`")
   end
 
   def test_it_links_a_pull_request_by_hand_and_relays_the_cli_errors

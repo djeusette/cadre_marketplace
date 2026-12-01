@@ -25,15 +25,15 @@ When the person asks to "start milestone `<slug>/<n>`", or to start work on a mi
 
 A spec or plan tracked in Cadre says so on the line under its title. When you implement one, for example while executing such a plan:
 
-- Before building the plan's first task, check the design of `<slug>`, the project the line under its title names, as "Check the design" says. The session running the plan checks, not a subagent handed one task.
+- Before building the first task you build in this session, check the design of `<slug>`, the project the line under its title names, as "Check the design" says. The session running the plan checks, not a subagent handed one task.
 - Load `cadre:pr-description` before writing or editing its pull request's description. When the pull request is already open without its `Cadre:` line, add it: write `gh pr view <pr-url> --json body -q .body` to a temporary file, add the line, then run `gh pr edit <pr-url> --body-file <file>`.
 - A feature spec names only its project, `<slug>`: its increment `<i>` is milestone `<slug>/<i>`. Start it as "Start a milestone" says, so its plan says it is tracked too.
 
 ## Check the design
 
-Run `cadre status <slug> --json` and read its `design`. When its `state` is `pending`, nobody has validated the project's design yet: tell the person it has `approvals` of `required` approvals, and give them its `canvas_url` and its `project_url`, where they approve it. Tell them you go on when they say so, then stop until they do. Once they do, carry on from where you stopped. When `state` is anything else, or there is no `design`, carry on.
+Once the person has said to go on for this milestone in this session, skip this check, as when `cadre:writing-plans` runs steps of "Start a milestone" again after a split or a spec change, or when the plan it wrote is executed in the same session. A new session checks again.
 
-The person's word to go on covers that milestone for the rest of the session: skip this check when `cadre:writing-plans` runs steps of "Start a milestone" again after a split or a spec change, and when the plan it wrote is executed in the same session. A new session checks again.
+Otherwise, run `cadre status <slug> --json` and read its `design`. When its `state` is `pending`, nobody has validated the project's design yet: tell the person it has `approvals` of `required` approvals, and give them its `canvas_url` and its `project_url`, where they approve it. Tell them you go on when they say so, then stop until they do. Once they do, carry on from where you stopped. When `state` is anything else, or there is no `design`, carry on.
 
 ## Link a pull request by hand
 
