@@ -4,7 +4,7 @@
 
 When the person asks to "start milestone `<slug>/<n>`", or to start work on a milestone in Cadre:
 
-1. Pull the project into a temporary `.json` file: `cadre project pull <slug> -o <tmp>.json --json`. The milestone's `repos` are its steps in deploy order: a repo/app entry is its repo, one step of it per app. Then pull its spec into a temporary `.md` file: `cadre spec pull <slug>/<n> -o <tmp>.md --json`. On `<slug>/<n> has no spec yet.`, write its spec first, as "Update a milestone's spec" in [project.md](project.md) says, then pull it again.
+1. Pull the project into a temporary `.json` file: `cadre project pull <slug> -o <tmp>.json --json`. The milestone's `repos` are its steps in deploy order: a repo/app entry is its repo, one step of it per app. Then check the design, as "Check the design" says. Then pull its spec into a temporary `.md` file: `cadre spec pull <slug>/<n> -o <tmp>.md --json`. On `<slug>/<n> has no spec yet.`, write its spec first, as "Update a milestone's spec" in [project.md](project.md) says, then pull it again.
 2. Find this repo's part. Run `gh repo view --json name -q .name`:
    - When this repo is not one of the milestone's repos, name the milestone's repos to the person in deploy order, name the step it starts at, the first step with no pull request found as "The first step with no pull request" says, and stop. Each repo of the milestone is started the same way, in its own session in that repo.
    - When it is, this repo's part is its steps. When those steps name this repo's apps and the work splits by app, the pull request is for one app: the app the person named, otherwise the first of this repo's app steps with no pull request, found as "The first step with no pull request" says. Otherwise one pull request covers every step of this repo, and its `Cadre:` line names no app.
@@ -25,8 +25,15 @@ When the person asks to "start milestone `<slug>/<n>`", or to start work on a mi
 
 A spec or plan tracked in Cadre says so on the line under its title. When you implement one, for example while executing such a plan:
 
+- Before building the first task you build in this session, check the design of `<slug>`, the project the line under its title names, as "Check the design" says. The session running the plan checks, not a subagent handed one task.
 - Load `cadre:pr-description` before writing or editing its pull request's description. When the pull request is already open without its `Cadre:` line, add it: write `gh pr view <pr-url> --json body -q .body` to a temporary file, add the line, then run `gh pr edit <pr-url> --body-file <file>`.
 - A feature spec names only its project, `<slug>`: its increment `<i>` is milestone `<slug>/<i>`. Start it as "Start a milestone" says, so its plan says it is tracked too.
+
+## Check the design
+
+Once the person has said to go on for this milestone in this session, skip this check, as when `cadre:writing-plans` runs steps of "Start a milestone" again after a split or a spec change, or when the plan it wrote is executed in the same session. A new session checks again.
+
+Otherwise, run `cadre status <slug> --json` and read its `design`. When its `state` is `pending`, nobody has validated the project's design yet: tell the person it has `approvals` of `required` approvals, and give them its `canvas_url` and its `project_url`, where they approve it. Tell them you go on when they say so, then stop until they do. Once they do, carry on from where you stopped. When `state` is anything else, or there is no `design`, carry on.
 
 ## Link a pull request by hand
 

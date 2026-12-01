@@ -50,7 +50,7 @@ class ManifestTest < Minitest::Test
   # No place in the list is pinned: the marketplace lists other plugins too.
   def test_marketplace_lists_cadre_at_the_plugin_version
     assert_equal "./plugins/cadre", entry["source"]
-    assert_equal "0.37.1", manifest["version"]
+    assert_equal "0.38.0", manifest["version"]
     assert_equal manifest["version"], entry["version"]
   end
 
@@ -522,6 +522,7 @@ class SkillTest < Minitest::Test
 
   def start_section = section(milestone, "## Start a milestone")
   def track_section = section(milestone, "## Track a milestone's implementation")
+  def design_check = section(milestone, "## Check the design")
   def link_section = section(milestone, "## Link a pull request by hand")
   def first_step = section(milestone, "## The first step with no pull request")
   def milestone_refusals = section(milestone, "## When `cadre` refuses")
@@ -603,6 +604,33 @@ class SkillTest < Minitest::Test
   def test_it_tracks_the_implementation_of_a_spec_or_plan
     ["`Cadre:` line", "gh pr view <pr-url> --json body -q .body", "gh pr edit <pr-url> --body-file <file>",
      "its increment `<i>` is milestone `<slug>/<i>`", "as \"Start a milestone\" says"].each { |text| assert_includes track_section, text }
+  end
+
+  def test_it_checks_the_design_before_pulling_the_spec
+    assert_includes start_section, %q{Then check the design, as "Check the design" says.}
+    assert_operator start_section.index("cadre project pull"), :<, start_section.index("check the design")
+    assert_operator start_section.index("check the design"), :<, start_section.index("cadre spec pull")
+  end
+
+  def test_it_checks_the_design_before_the_first_task
+    assert_includes track_section, %q{- Before building the first task you build in this session, check the design of `<slug>`, the project the line under its title names, as "Check the design" says. The session running the plan checks, not a subagent handed one task.}
+  end
+
+  def test_a_pending_design_stops_until_the_person_says_to_go_on
+    ["Otherwise, run `cadre status <slug> --json` and read its `design`.",
+     "When its `state` is `pending`, nobody has validated the project's design yet:",
+     "`approvals` of `required`", "its `canvas_url`", "its `project_url`, where they approve it",
+     "Tell them you go on when they say so, then stop until they do.",
+     "Once they do, carry on from where you stopped.",
+     "When `state` is anything else, or there is no `design`, carry on."].each { |text| assert_includes design_check, text }
+    refute_match(/fewer than|two approvals|\b2\b/, design_check)
+  end
+
+  def test_the_persons_word_on_the_design_covers_the_milestone_for_the_session
+    ["Once the person has said to go on for this milestone in this session, skip this check,",
+     %q{as when `cadre:writing-plans` runs steps of "Start a milestone" again after a split or a spec change, or when the plan it wrote is executed in the same session.},
+     "A new session checks again."].each { |text| assert_includes design_check, text }
+    assert_operator design_check.index("skip this check"), :<, design_check.index("Otherwise, run `cadre status <slug> --json`")
   end
 
   def test_it_links_a_pull_request_by_hand_and_relays_the_cli_errors
