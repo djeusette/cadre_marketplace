@@ -50,7 +50,7 @@ class ManifestTest < Minitest::Test
   # No place in the list is pinned: the marketplace lists other plugins too.
   def test_marketplace_lists_cadre_at_the_plugin_version
     assert_equal "./plugins/cadre", entry["source"]
-    assert_equal "0.38.0", manifest["version"]
+    assert_equal "0.39.0", manifest["version"]
     assert_equal manifest["version"], entry["version"]
   end
 
@@ -116,7 +116,7 @@ class SkillTest < Minitest::Test
   KEY_LINE = "Your key for <url> is no longer valid. Run cadre login --url <url>."
   TOKEN_GUARDRAIL = "You never see or carry a token, a key or a key file: when the person offers one in chat, leave it unused and send them to its command above, in their own terminal."
   SKILL_DIR = File.join(PLUGIN, "skills", "cadre")
-  BRANCHES = %w[project.md milestone.md connect.md deploy.md skills.md]
+  BRANCHES = %w[project.md milestone.md connect.md deploy.md release.md skills.md]
 
   def read(name) = File.read(File.join(SKILL_DIR, name))
   def skill = read("SKILL.md")
@@ -124,6 +124,7 @@ class SkillTest < Minitest::Test
   def milestone = read("milestone.md")
   def connect = read("connect.md")
   def deploy = read("deploy.md")
+  def release = read("release.md")
   def everything = ["SKILL.md", *BRANCHES].map { |name| read(name) }.join("\n")
   def skill_files = Dir[File.join(PLUGIN, "skills", "**", "*")].select { |path| File.file?(path) }
 
@@ -156,6 +157,7 @@ class SkillTest < Minitest::Test
       "milestone.md" => "start a milestone (\"start milestone slug/n\")",
       "connect.md" => "connect a repo or mobile app to where it deploys or releases",
       "deploy.md" => "deploy a Fly or Vercel repo",
+      "release.md" => "release or tag a mobile build",
       "skills.md" => "write a repo's Skills table",
       "SKILL.md" => "sign in to Cadre" }.each { |branch, text| assert_includes description, text, branch }
     assert_includes description, "what's next on a Cadre project"
@@ -201,7 +203,8 @@ class SkillTest < Minitest::Test
                   "## Update a milestone's spec", "## Change a project", "## Limits"],
       milestone => ["## Start a milestone", "## Track a milestone's implementation", "## Link a pull request by hand"],
       connect => ["## A Fly app", "## A Vercel app", "## A mobile app", "## Any other host", "## Remove an app"],
-      deploy => ["# Deploy a repo", "## What can deploy, and what's next", "## Tick a Before deploying item", "## Open Deploy in the right folder"] }.each do |text, headings|
+      deploy => ["# Deploy a repo", "## What can deploy, and what's next", "## Tick a Before deploying item", "## Open Deploy in the right folder"],
+      release => ["# Release a mobile build", "## A build's tag", "## Release a build", "## Tag a build cadre shows untagged"] }.each do |text, headings|
       headings.each { |heading| assert_match(/^#{Regexp.escape(heading)}$/, text) }
     end
   end
@@ -787,18 +790,48 @@ class SkillTest < Minitest::Test
      %q{as "Tokens and keys" says}].each { |text| assert_includes vercel_team, text }
   end
 
-  def test_it_names_the_tag_a_mobile_build_needs
-    ["4. Once the app is connected, tell the person", "`prod-v<version>-<build>` on the commit it was built from", "`stg-v<version>-<build>`", "`prod-v1.8.15-6188`", "`pubspec.yaml`",
-     "run \"Tag each build\"", "### Tag each build", "`cadre repo show <repo> --json`", "`public_build.tag`",
-     "When `public_build` is `null`, the store has no public build yet: there is nothing to tag.",
-     "When it is `null`, a public build is a production build", "(its `version` and `build_number`)",
-     "Ask the person for the commit the build was made from, since cadre has no commit for an untagged build.",
-     "When `version` is `null` (Google Play gives none), read the version from `pubspec.yaml` at that commit.",
-     "for them to run in a checkout of that repo: `git tag <tag> <commit> && git push origin <tag>`", "The person runs it, never you."].each { |text| assert_includes connect, text }
-    refute_includes connect, "`public_build.commit`"
-    tag_each_build = connect[/### Tag each build\n.*?(?=\n### )/m]
-    assert_equal 5, tag_each_build.scan(/^\d+\. /).size
-    assert_operator tag_each_build.index("Ask the person for the commit"), :<, tag_each_build.index("`pubspec.yaml`")
+  def test_connecting_a_mobile_app_hands_its_tags_to_release_md
+    assert_includes mobile_app, %q{4. Once the app is connected, tell the person that cadre reads the git tag of each build, then tag each store's public build as "Tag a build cadre shows untagged" in [release.md](release.md) says.}
+    ["### Tag each build", "`prod-v<version>-<build>`", "`git tag <tag>"].each { |text| refute_includes connect, text }
+  end
+
+  # release.md
+
+  def build_tag = section(release, "## A build's tag")
+  def release_build = section(release, "## Release a build")
+  def untagged = section(release, "## Tag a build cadre shows untagged")
+
+  def test_release_md_says_cadre_releases_nothing_and_reads_tags
+    ["Cadre releases nothing", "the repo's own pipeline", "only the tag tells cadre"].each { |text| assert_includes release[/\A.*?(?=^## )/m], text }
+  end
+
+  def test_a_build_s_tag_is_named_once_and_pushed_by_the_person
+    ["`prod-v<version>-<build>`", "`stg-v<version>-<build>`", "`prod-v1.8.15-6188`", "`version: <version>+<build>`", "`pubspec.yaml`",
+     "the commit the build is made from",
+     "for them to run in a checkout of that repo: `git tag <tag> <commit> && git push origin <tag>`", "The person runs it, never you."].each { |text| assert_includes build_tag, text }
+    assert_equal 1, skill_files.sum { |path| File.read(path).scan("prod-v<version>-<build>").size }
+  end
+
+  def test_it_releases_a_build_tagged_before_it_is_built
+    ["Ask the person whether the build is staging or production, and which commit it is made from",
+     "`git fetch origin`", "its full SHA", "When it isn't the version the person named, tell them before going on.",
+     "`git show <commit>:pubspec.yaml`", "`git ls-remote --tags origin '*-<build>'`", "that build number is taken",
+     %q{as "A build's tag" says}, "before the build starts", "the repo's root `AGENTS.md`", "leave the build to them",
+     "within 15 minutes", "Staging"].each { |text| assert_includes release_build, text }
+    assert_operator release_build.index("git ls-remote"), :<, release_build.index(%q{as "A build's tag" says})
+    assert_operator release_build.index(%q{as "A build's tag" says}), :<, release_build.index("`AGENTS.md`")
+    refute_includes release, "cadre deploy"
+  end
+
+  def test_it_tags_a_public_build_and_a_build_out_for_tests
+    ["`cadre repo show <repo> --json`", "When `public_build` is `null`, the store has no public build yet: there is nothing to tag.",
+     "`public_build.tag`", "A public build is a production build", "(its `version` and `build_number`)",
+     "When `version` is `null` (Google Play gives none)",
+     "out for tests, in review, or approved and not released", "lists only public builds", "Ask the person whether it is staging or production",
+     "`git log --all -G'^version: .*\\+<build>$' --format='%h %s' -- pubspec.yaml`", "the commit that bumped past that build",
+     "Ask the person to confirm the commit, since cadre has no commit for an untagged build.",
+     %q{as "A build's tag" says}].each { |text| assert_includes untagged, text }
+    assert_operator untagged.index("Ask the person to confirm the commit"), :<, untagged.index(%q{as "A build's tag" says})
   end
 
   def test_it_connects_a_mobile_app
@@ -986,6 +1019,7 @@ class SkillTest < Minitest::Test
   def test_it_says_a_mobile_app_releases_through_the_stores
     assert_includes refusal(deploy_stops, "<repo>'s releases go through the stores."), "the app is a mobile app, and nothing is deployed"
     assert_includes deploy_stops, "Apps page"
+    assert_includes refusal(deploy_stops, "<repo>'s releases go through the stores."), "To release a build, follow [release.md](release.md)."
     refute_includes deploy_steps, "mobile"
   end
 
