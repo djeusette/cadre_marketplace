@@ -73,7 +73,7 @@ Which app:
 
 Nothing to deploy:
 
-- `<repo>'s releases go through the stores.`: the app is a mobile app, and nothing is deployed. Tell the person, and point them to cadre's Apps page for each store's public build.
+- `<repo>'s releases go through the stores.`: the app is a mobile app, and nothing is deployed. Tell the person, and point them to cadre's Apps page for each store's public build. To release a build, follow [release.md](release.md).
 - `<repo> has no app cadre can deploy. …`: the repo has no app on Fly or Vercel that cadre tracks. Connect one as [connect.md](connect.md) says.
 
 On Fly:
