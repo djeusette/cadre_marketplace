@@ -61,6 +61,11 @@ end
 
 puts(start == "ready_crlf" ? "@@break-check ready\r" : "@@break-check ready")
 exit 0 if start == "exit_after_ready"
+# Exits right after ready, once: the next server starts as normal.
+if start == "exit_after_ready_once"
+  File.delete(".server_mode")
+  exit 0
+end
 if start == "crash_after_ready"
   puts "** (EXIT) the server crashed"
   exit 5
@@ -74,9 +79,17 @@ SERVER_MODES = {"server_misses" => ["", "pass"], "crlf" => ["", "pass"], "ready_
                 "leak" => ["", "fail"]}.freeze
 
 leaked = false
+broke = false
 loop do
   request = requests.pop
   id, tests, changed = request.values_at("id", "tests", "changed")
+  broke ||= changed.any?
+  # Dies at the first green run after a break, and leaves every server
+  # after it exiting right after ready.
+  if start == "dies_closing" && broke && changed.empty?
+    File.write(".server_mode", "exit_after_ready")
+    exit 4
+  end
 
   if tests.any? { _1.include?("spoof") }
     puts "@@break-check done 00000000 0"

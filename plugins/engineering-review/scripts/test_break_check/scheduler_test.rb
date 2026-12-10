@@ -79,6 +79,18 @@ class SchedulerTest < Minitest::Test
 
       assert error.message.start_with?("the tests are not green before their breaks (tree: test/b_test.exs):\n"), error.message
       assert_equal ["mode fail"], BreakCheck::Ledger.new(root).entries.map { _1["name"] }
+      refute File.exist?(".cold_log"), "the server's red baseline did not refuse"
+    end
+  end
+
+  def test_a_server_serves_every_chunk_it_lives_through
+    with_repo(FILES.merge("test/b_test.exs" => "test")) do
+      breaks = [mode_break("fail"), mode_break("fail", file: "lib/b.ex").with(tests: ["test/b_test.exs"])]
+
+      outcomes = schedule(breaks, server: true)
+
+      assert_equal [:caught, :caught], outcomes.map(&:result)
+      assert_equal 1, File.readlines(".server_starts").size
     end
   end
 
@@ -215,12 +227,118 @@ class SchedulerTest < Minitest::Test
     end
   end
 
-  def test_a_server_that_dies_at_its_baseline_sends_the_chunk_cold
-    with_repo(FILES.merge(".server_mode" => "exit_after_ready")) do
+  # The fake server never says ready; the second chunk shows the worker
+  # stays cold.
+  def test_a_server_that_wont_start_falls_back_to_cold
+    with_repo(FILES.merge(".server_mode" => "never_ready", "test/b_test.exs" => "test")) do
+      out = StringIO.new
+      breaks = [mode_break("fail"), mode_break("fail", file: "lib/b.ex").with(tests: ["test/b_test.exs"])]
+
+      outcomes = schedule(breaks, out:, profile: FakeProfile.call(server: true, start_timeout: 1))
+
+      assert_equal [:caught, :caught], outcomes.map(&:result)
+      assert_equal "server didn't start (not ready after 1s): running cold\n", out.string.lines.first
+      assert_equal 1, File.readlines(".server_starts").size
+      assert_equal ["pass", "fail", "pass", "fail"], File.readlines(".cold_log").map { _1.split.first }
+    end
+  end
+
+  def test_a_server_whose_program_is_missing_falls_back_to_cold
+    with_repo(FILES) do
+      out = StringIO.new
+      fields = FakeProfile.fields(server: true).merge("server" => {"command" => ["/nonexistent/break-check-server"], "start_timeout" => 5})
+
+      outcomes = schedule([mode_break("fail")], out:, profile: BreakCheck::Profiles.build("fake", fields, partition: nil))
+
+      assert_equal [:caught], outcomes.map(&:result)
+      assert_equal "server didn't start (No such file or directory - /nonexistent/break-check-server): running cold\n", out.string.lines.first
+      assert_equal ["pass", "fail"], File.readlines(".cold_log").map { _1.split.first }
+    end
+  end
+
+  def test_a_timed_out_request_is_inconclusive_and_the_server_replaced
+    with_repo(FILES) do |root|
+      outcomes = schedule([mode_break("fail"), mode_break("hang", file: "lib/b.ex")], profile: FakeProfile.call(server: true, timeout: 2))
+
+      assert_equal [[:caught, nil], [:inconclusive, "timed out after 2s"]], outcomes.map { [_1.result, _1.reason] }
+      assert_equal ["pass", "fail"], File.readlines(".cold_log").map { _1.split.first }
+      assert_equal 1, File.readlines(".server_starts").size
+      assert_equal ["mode fail"], BreakCheck::Ledger.new(root).entries.map { _1["name"] }
+    end
+  end
+
+  def test_after_a_timeout_the_chunk_goes_on_on_a_new_server
+    with_repo(FILES) do
+      outcomes = schedule([mode_break("hang"), mode_break("fail", file: "lib/b.ex")], profile: FakeProfile.call(server: true, timeout: 2))
+
+      assert_equal [:inconclusive, :caught], outcomes.map(&:result)
+      assert_equal 2, File.readlines(".server_starts").size
+      refute File.exist?(".cold_log"), "a break after the timeout ran cold"
+    end
+  end
+
+  def test_a_death_queues_the_break_and_the_held_proofs_cold
+    with_repo(FILES.merge("lib/c.ex" => "mode=pass\n")) do
+      breaks = [mode_break("fail"), mode_break("die", file: "lib/b.ex"), mode_break("fail_utf8", file: "lib/c.ex")]
+
+      outcomes = schedule(breaks, server: true)
+
+      assert_equal [:caught, :caught, :caught], outcomes.map(&:result)
+      assert_equal ["pass", "fail", "die"], File.readlines(".cold_log").map { _1.split.first }
+      assert_equal 2, File.readlines(".server_starts").size
+    end
+  end
+
+  def test_a_server_that_dies_at_its_baseline_is_replaced_for_the_chunk
+    with_repo(FILES.merge(".server_mode" => "exit_after_ready_once")) do
       outcomes = schedule([mode_break("fail")], server: true)
 
       assert_equal [:caught], outcomes.map(&:result)
-      assert_equal ["pass", "fail"], File.readlines(".cold_log").map { _1.split.first }
+      assert_equal 2, File.readlines(".server_starts").size
+      refute File.exist?(".cold_log"), "the chunk ran cold"
+    end
+  end
+
+  # The fake server exits right after ready: every baseline dies. The
+  # third chunk shows the worker stays cold.
+  def test_two_deaths_in_a_row_run_the_rest_cold
+    with_repo(FILES.merge(".server_mode" => "exit_after_ready", "test/b_test.exs" => "test", "lib/c.ex" => "mode=pass\n", "test/c_test.exs" => "test")) do
+      breaks = [mode_break("fail"), mode_break("fail", file: "lib/b.ex").with(tests: ["test/b_test.exs"]),
+        mode_break("fail", file: "lib/c.ex").with(tests: ["test/c_test.exs"])]
+
+      outcomes = schedule(breaks, server: true)
+
+      assert_equal [:caught, :caught, :caught], outcomes.map(&:result)
+      assert_equal 2, File.readlines(".server_starts").size
+      assert_equal ["pass", "fail"] * 3, File.readlines(".cold_log").map { _1.split.first }
+    end
+  end
+
+  # Each death is followed by a new server whose baseline passes.
+  def test_a_green_run_between_deaths_keeps_the_server
+    with_repo(FILES.merge("lib/c.ex" => "mode=pass\n")) do
+      breaks = [mode_break("die"), mode_break("die", file: "lib/b.ex"), mode_break("fail", file: "lib/c.ex")]
+
+      outcomes = schedule(breaks, server: true)
+
+      assert_equal [:caught, :caught, :caught], outcomes.map(&:result)
+      assert_equal 3, File.readlines(".server_starts").size
+      assert_equal ["pass", "die", "die"], File.readlines(".cold_log").map { _1.split.first }
+    end
+  end
+
+  # The fake server dies at its closing run, and every server after it
+  # exits right after ready.
+  def test_a_death_at_the_closing_run_counts_toward_two_in_a_row
+    with_repo(FILES.merge(".server_mode" => "dies_closing", "test/b_test.exs" => "test", "lib/c.ex" => "mode=pass\n", "test/c_test.exs" => "test")) do
+      breaks = [mode_break("fail"), mode_break("fail", file: "lib/b.ex").with(tests: ["test/b_test.exs"]),
+        mode_break("fail", file: "lib/c.ex").with(tests: ["test/c_test.exs"])]
+
+      outcomes = schedule(breaks, server: true)
+
+      assert_equal [:caught, :caught, :caught], outcomes.map(&:result)
+      assert_equal 2, File.readlines(".server_starts").size
+      assert_equal ["pass", "fail"] * 3, File.readlines(".cold_log").map { _1.split.first }
     end
   end
 
@@ -239,12 +357,11 @@ class SchedulerTest < Minitest::Test
   # Each printed line, its label and break name only.
   def printed(out) = out.string.lines.map { _1.split("  ").first(2).join("  ") }
 
-  def schedule(breaks, out: StringIO.new, server: false)
-    profile = FakeProfile.call(server:)
+  def schedule(breaks, out: StringIO.new, server: false, profile: FakeProfile.call(server:))
     root = Dir.pwd
     children = BreakCheck::Children.new(root)
     make_cold = ->(worker) { BreakCheck::ColdExecutor.new(profile:, root: worker.root, children:) }
-    make_server = server ? ->(worker) { BreakCheck::ServerExecutor.new(profile:, root: worker.root, children:) } : nil
+    make_server = profile.server && ->(worker) { BreakCheck::ServerExecutor.new(profile:, root: worker.root, children:) }
     worker = BreakCheck::TreeWorker.new(root:, executor: BreakCheck::ColdExecutor.new(profile:, root:, children:).start,
       workspace: BreakCheck::Workspace.new(root, out:))
     BreakCheck::Scheduler.new(profile:, workers: [worker], ledger: BreakCheck::Ledger.new(root), out:, make_cold:, make_server:).call(breaks)

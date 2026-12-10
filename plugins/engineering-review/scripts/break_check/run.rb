@@ -14,8 +14,9 @@ module BreakCheck
   # scheduler and sums the outcomes up.
   class Run
     # `partitions` are the ones this run claims; a caller that already
-    # holds them (a replay of several profiles) passes none.
-    def initialize(profile:, out: $stdout, children: Children.new(Dir.pwd), partitions: [profile.partition].compact)
+    # holds them (a replay of several profiles) passes none. `cold` runs
+    # every break with the profile's command, server or not.
+    def initialize(profile:, out: $stdout, children: Children.new(Dir.pwd), partitions: [profile.partition].compact, cold: false)
       @out = out
       @root = Dir.pwd
       @workspace = Workspace.new(@root, out:)
@@ -24,7 +25,7 @@ module BreakCheck
       @profile = profile
       @workers = [TreeWorker.new(root: @root, executor: cold(@root).start, workspace: @workspace)]
       @partitions = partitions
-      make_server = profile.server && ->(worker) { ServerExecutor.new(profile:, root: worker.root, children:) }
+      make_server = !cold && profile.server && ->(worker) { ServerExecutor.new(profile:, root: worker.root, children:) }
       @scheduler = Scheduler.new(profile:, workers: @workers, ledger: @ledger, out:,
         make_cold: ->(worker) { cold(worker.root) }, make_server:)
     end
