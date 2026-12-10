@@ -226,6 +226,26 @@ class CliTest < Minitest::Test
     end
   end
 
+  def test_a_replay_holds_its_partition_from_before_the_first_profile_to_after_the_last
+    parted = FakeProfile.fields.merge("env" => {"PART" => "{partition}"})
+    with_repo(FILES.merge(".break-check.json" => RepoHelper.settings({"p1" => parted, "p2" => parted}, default: "p1"))) do
+      run_cli([write_breaks([mode_break("fail")]), "--profile", "p1", "--partition", "1"])
+      run_cli([write_breaks([mode_break("fail", name: "b", file: "lib/b.ex")], "b.json"), "--profile", "p2", "--partition", "1"])
+      File.write("lib/a.ex", "mode=pass\n# edited\n")
+      File.write("lib/b.ex", "mode=pass\n# edited\n")
+      lock = File.join(Dir.pwd, ".breaks", "partitions", "1.lock")
+      free = []
+      probe = lambda do
+        File.open(lock, File::RDWR | File::CREAT) { free << _1.flock(File::LOCK_EX | File::LOCK_NB) }
+      end
+
+      code, = with_probe_before_each_profile(probe) { run_cli(["--stale", "--replay", "--partition", "1"]) }
+
+      assert_equal 0, code
+      assert_equal [false, false], free
+    end
+  end
+
   def test_a_replay_missing_a_partition_runs_no_profile
     parted = FakeProfile.fields.merge("env" => {"PART" => "{partition}"})
     with_repo(FILES.merge(".break-check.json" => RepoHelper.settings({"fake" => FakeProfile.fields, "parted" => parted}, default: "fake"))) do |root|
@@ -502,6 +522,20 @@ class CliTest < Minitest::Test
     script = "Object.send(:remove_const, :RUBY_VERSION); RUBY_VERSION = #{version.dump}; " \
       "load #{File.expand_path("../break_check.rb", __dir__).dump}; puts :loaded"
     Open3.capture2(RbConfig.ruby, "-W0", "-e", script, err: File::NULL)
+  end
+
+  # Calls `probe` as each replayed proof becomes a break, which is before
+  # its profile's run claims anything for itself. The module cannot be
+  # unprepended, so it goes quiet once the block ends.
+  def with_probe_before_each_profile(probe)
+    active = true
+    BreakCheck::Ledger.singleton_class.prepend(Module.new { define_method(:to_break) { |entry|
+      probe.call if active
+      super(entry)
+    } })
+    yield
+  ensure
+    active = false
   end
 
   # Two fake profiles that name a failing test differently: `fake` as

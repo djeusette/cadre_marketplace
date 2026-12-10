@@ -97,7 +97,9 @@ module BreakCheck
       stale = workspace.lock_and_recover { ledger.stale }
       stale[:gone].each { out.puts "gone #{_1["file"]}:#{_1["line"]} #{_1["name"]}" }
       groups = by_profile(stale[:replayable], profiles, default)
-      outcomes = groups.flat_map { |profile, entries| Run.new(profile:, out:).call(entries.map { Ledger.to_break(_1) }) }
+      outcomes = PartitionClaims.claim(Dir.pwd, groups.keys.filter_map(&:partition)) do
+        groups.flat_map { |profile, entries| Run.new(profile:, out:, partitions: []).call(entries.map { Ledger.to_break(_1) }) }
+      end
       return exit_code(outcomes) if stale[:gone].empty?
 
       workspace.lock_and_recover { ledger.drop(stale[:gone]) }

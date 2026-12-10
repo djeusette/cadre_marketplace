@@ -12,7 +12,9 @@ module BreakCheck
   # Checks the breaks, skips those with a fresh proof, hands the rest to a
   # scheduler and sums the outcomes up.
   class Run
-    def initialize(profile:, out: $stdout, children: Children.new(Dir.pwd))
+    # `partitions` are the ones this run claims; a caller that already
+    # holds them (a replay of several profiles) passes none.
+    def initialize(profile:, out: $stdout, children: Children.new(Dir.pwd), partitions: [profile.partition].compact)
       @out = out
       @root = Dir.pwd
       @workspace = Workspace.new(@root, out:)
@@ -20,7 +22,7 @@ module BreakCheck
       @children = children
       executor = ColdExecutor.new(profile:, root: @root, children: @children).start
       worker = TreeWorker.new(root: @root, executor:, workspace: @workspace)
-      @partitions = [profile.partition].compact
+      @partitions = partitions
       @scheduler = Scheduler.new(profile:, workers: [worker], ledger: @ledger, out:)
     end
 
