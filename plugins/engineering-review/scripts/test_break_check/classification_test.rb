@@ -4,8 +4,6 @@ require_relative "../break_check/test_run"
 require_relative "fake_profile"
 
 class ClassificationTest < Minitest::Test
-  include RepoHelper
-
   FAILED_NAME = "  1) test big (ATest)\n"
   INFRA = "** (Postgrex.Error) FATAL 53300 (too_many_connections)\n"
 
@@ -57,19 +55,21 @@ class ClassificationTest < Minitest::Test
     assert_equal brk, classify(a_run(FAILED_NAME, :passed)).brk
   end
 
-def test_a_profile_without_an_infrastructure_pattern_never_reruns
-  profile = FakeProfile.call.with(infrastructure: nil, refusal: nil)
+  def test_a_profile_without_an_infrastructure_pattern_never_reruns
+    profile = FakeProfile.call.with(infrastructure: nil, refusal: nil)
 
-  assert_equal :caught, BreakCheck::Classification.call(profile, brk, a_run(INFRA + FAILED_NAME, :failed)).result
-end
+    assert_equal :caught, BreakCheck::Classification.call(profile, brk, a_run(INFRA + FAILED_NAME, :failed)).result
+  end
 
-def test_the_tail_is_the_last_twenty_lines
-  output = (1..25).map { "line #{_1}\n" }.join
+  def test_the_tail_is_the_last_twenty_lines
+    output = (1..25).map { "line #{_1}\n" }.join
 
-  assert_equal (6..25).map { "line #{_1}\n" }.join, BreakCheck::Classification.tail(output)
-end
+    assert_equal (6..25).map { "line #{_1}\n" }.join, BreakCheck::Classification.tail(output)
+  end
 
   private
+
+  def brk = BreakCheck::Break.new(name: "a break", file: "lib/a.ex", from: "a > 1", to: "a >= 1", tests: ["test/a_test.exs"])
 
   def a_run(output, status) = BreakCheck::TestRun.new(output:, status:)
 

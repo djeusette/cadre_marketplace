@@ -1,10 +1,11 @@
 require_relative "breaks"
 
 module BreakCheck
-Outcome = Data.define(:brk, :result, :tests_failed, :reason) do
-  def label = Outcome::LABELS.fetch(result)
-end
-Outcome::LABELS = {caught: "caught", not_caught: "NOT CAUGHT", doesnt_compile: "doesn't compile", inconclusive: "inconclusive"}.freeze
+  class Outcome < Data.define(:brk, :result, :tests_failed, :reason)
+    LABELS = {caught: "caught", not_caught: "NOT CAUGHT", doesnt_compile: "doesn't compile", inconclusive: "inconclusive"}.freeze
+
+    def label = LABELS.fetch(result)
+  end
 
   # What a test run on a break says about it, in the contract's order
   # (Internals item 9). A rerun is :infrastructure, not an Outcome.

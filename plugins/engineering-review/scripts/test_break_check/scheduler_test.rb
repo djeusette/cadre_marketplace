@@ -33,15 +33,15 @@ class SchedulerTest < Minitest::Test
     end
   end
 
-def test_every_baseline_runs_before_the_first_break
-  files = FILES.merge("test/b_test.exs" => "test", "lib/b.ex" => "mode=pass alone_fails\n")
-  with_repo(files) do |root|
-    breaks = [mode_break("fail"), mode_break("fail", file: "lib/b.ex", from: "mode=pass").with(tests: ["test/b_test.exs"])]
+  def test_every_baseline_runs_before_the_first_break
+    files = FILES.merge("test/b_test.exs" => "test", "lib/b.ex" => "mode=pass alone_fails\n")
+    with_repo(files) do |root|
+      breaks = [mode_break("fail"), mode_break("fail", file: "lib/b.ex", from: "mode=pass").with(tests: ["test/b_test.exs"])]
 
-    assert_raises(BreakCheck::Refused) { schedule(breaks) }
-    assert_empty BreakCheck::Ledger.new(root).entries
+      assert_raises(BreakCheck::Refused) { schedule(breaks) }
+      assert_empty BreakCheck::Ledger.new(root).entries
+    end
   end
-end
 
   def test_an_infrastructure_failure_is_rerun_once_then_inconclusive
     with_repo(FILES) do |root|
@@ -71,20 +71,26 @@ end
     end
   end
 
-def test_an_infrastructure_failure_that_clears_on_the_rerun_is_caught
-  with_repo(FILES) do
-    assert_equal [:caught], schedule([mode_break("infra_once")]).map(&:result)
-    assert_equal "2", File.read(".attempts")
+  def test_an_infrastructure_failure_that_clears_on_the_rerun_is_caught
+    with_repo(FILES) do
+      assert_equal [:caught], schedule([mode_break("infra_once")]).map(&:result)
+      assert_equal "2", File.read(".attempts")
+    end
   end
-end
 
-def test_a_test_set_shared_by_breaks_has_one_baseline
-  with_repo(FILES.merge("lib/a.ex" => "mode=pass\nx = 1\ny = 1\n")) do
-    schedule([brk(name: "x", from: "x = 1", to: "x = 2"), brk(name: "y", from: "y = 1", to: "y = 2")])
+  def test_a_test_set_shared_by_breaks_has_one_baseline
+    with_repo(FILES.merge("lib/a.ex" => "mode=pass\nx = 1\ny = 1\n")) do
+      schedule([brk(name: "x", from: "x = 1", to: "x = 2"), brk(name: "y", from: "y = 1", to: "y = 2")])
 
-    assert_equal 3, File.read(".runs").lines.size
+      assert_equal 3, File.read(".runs").lines.size
+    end
   end
-end
+
+  def test_a_scheduler_refuses_more_than_one_worker
+    error = assert_raises(ArgumentError) { BreakCheck::Scheduler.new(profile: FakeProfile.call, workers: [:a, :b], ledger: nil, out: nil) }
+
+    assert_equal "a Scheduler drives one worker, got 2", error.message
+  end
 
   private
 

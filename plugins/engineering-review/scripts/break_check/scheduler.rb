@@ -9,7 +9,9 @@ module BreakCheck
   class Scheduler
     def initialize(profile:, workers:, ledger:, out:)
       @profile = profile
-      @worker, = workers
+      raise ArgumentError, "a Scheduler drives one worker, got #{workers.size}" unless workers.size == 1
+
+      @worker = workers.first
       @ledger = ledger
       @out = out
     end
