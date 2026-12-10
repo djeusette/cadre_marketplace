@@ -2,6 +2,8 @@
 
 ## Create a project
 
+Cadre's New project prompt starts here, and its `Cadre organization: <slug>.` line sets the session's organization, as "Before you start" in [SKILL.md](SKILL.md) says.
+
 1. Get the feature's spec, one with an `## End goal` and an `## Increments` section: the spec the person names, or a likely one in `docs/superpowers/specs/` once you ask and the person confirms it is this feature. When there is none, or the spec the person names lacks either section, load the `cadre:brainstorming` skill and brainstorm the feature with the person as it says, from that spec when there is one. This step is done when you hold that spec.
 2. Build the project from the spec:
    - `name`: the spec's title without ` — design`.
