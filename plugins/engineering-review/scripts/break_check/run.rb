@@ -37,10 +37,12 @@ module BreakCheck
           to_run = breaks.reject { proofs[_1] }
           to_run.map(&:tests).uniq.each { baseline(_1) }
           breaks.map { |brk| proofs[brk] ? proven(brk, proofs[brk]) : run_break(brk) }.tap { summary(_1) }
+        ensure
+          # A backstop for any group an executor left: stopped while the lock
+          # is still held.
+          @children.stop_all
         end
       end
-    ensure
-      @children.stop_all
     end
 
     private

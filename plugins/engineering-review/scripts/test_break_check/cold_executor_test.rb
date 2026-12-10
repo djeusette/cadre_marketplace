@@ -14,6 +14,25 @@ class ColdExecutorTest < Minitest::Test
     end
   end
 
+  # The caller's ensure (a swap's restore) runs only once the group is gone.
+  def test_an_interrupted_run_stops_its_group_before_it_leaves
+    with_repo(fake_files("hang")) do
+      executor = make_executor(timeout: 60)
+      runner = Thread.current
+      interrupter = Thread.new do
+        wait_for { File.exist?(".hang-pid") }
+        runner.raise(Interrupt)
+      end
+
+      assert_raises(Interrupt) { executor.run(["test/a_test.exs"], changed: []) }
+
+      assert group_gone?(File.read(".hang-pid").to_i), "the interrupted run's group outlived the run"
+      assert_empty children.pids
+    ensure
+      interrupter&.join
+    end
+  end
+
   def test_a_command_that_cannot_start_raises_its_own_error
     with_repo(fake_files("pass")) do
       profile = BreakCheck::Profiles.build("missing", FakeProfile.fields.merge("command" => ["break-check-no-such-command", "{files}"]), partition: nil)

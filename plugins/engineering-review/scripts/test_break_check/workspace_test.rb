@@ -196,6 +196,21 @@ class WorkspaceTest < Minitest::Test
     end
   end
 
+  def test_lock_names_only_the_lines_that_are_a_pid
+    with_repo(FILES) do |root|
+      pid = Process.spawn("sleep", "30", pgroup: true)
+      write("#{root}/.breaks/child", "garbage\n0\n-#{pid}\n#{pid}\n")
+      out = StringIO.new
+
+      workspace(root, out:).lock_and_recover {}
+
+      assert_equal ["kill -TERM -#{pid}"], out.string.scan(/kill -TERM -?\d+/)
+    ensure
+      Process.kill("-KILL", pid)
+      Process.wait(pid)
+    end
+  end
+
   def test_lock_is_taken_when_a_left_test_run_is_only_a_zombie
     with_repo(FILES) do |root|
       pid = Process.spawn("true", pgroup: true)

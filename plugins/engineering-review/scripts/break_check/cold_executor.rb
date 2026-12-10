@@ -27,6 +27,11 @@ module BreakCheck
       output = Thread.new { reader.read.scrub }
       status = finish(pid, output)
       TestRun.new(output: output.value, status:)
+    rescue Exception
+      # An interrupt stops the group here, before any caller's ensure (a
+      # swap's restore) runs.
+      @children.stop(pid) if @children.pids.include?(pid)
+      raise
     ensure
       output&.kill
       reader&.close
@@ -38,8 +43,7 @@ module BreakCheck
 
     private
 
-    # Waits for the output's end; past the timeout, stops the group. A run
-    # interrupted here stays tracked, for whoever stops every child.
+    # Waits for the output's end; past the timeout, stops the group.
     def finish(pid, output)
       unless output.join(@profile.timeout)
         @children.stop(pid)
