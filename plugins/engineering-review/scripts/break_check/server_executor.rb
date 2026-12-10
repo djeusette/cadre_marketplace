@@ -57,7 +57,7 @@ module BreakCheck
         if @pid
           @stdin.close
           @reader.join(STOP_GRACE)
-          @children.kill(take_pid)
+          @children.kill(@pid)
         end
         release
       end
@@ -67,14 +67,19 @@ module BreakCheck
     private
 
     # Runs the block; on any exception, an interrupt included, stops the
-    # group before it leaves, so no caller's ensure runs with it alive.
+    # group before it leaves, so no caller's ensure runs with it alive. A
+    # group already reaped is left alone: its pid may be another process's.
     def guarded
       yield
     rescue Exception
-      @children.stop(@pid) if @pid
+      @children.stop(@pid) if unreaped?
       release
       raise
     end
+
+    # Spawned and not yet reaped: Children forgets a pid only once its group
+    # is reaped, and a pid not tracked yet was never reaped.
+    def unreaped? = @pid && (!@tracked || @children.pids.include?(@pid))
 
     # The server's stdout and stderr go to one pipe a thread drains line by
     # line, so a server printing more than a pipe holds never blocks, and a
@@ -86,6 +91,7 @@ module BreakCheck
       # [program, program]: a command of one string never runs through the shell.
       @pid = Process.spawn(env, [program, program], *args, in: server_stdin, out: server_output, err: server_output, pgroup: true, chdir: @root)
       @children.add(@pid)
+      @tracked = true
       @lines = Queue.new
       @reader = Thread.new do
         @output.each_line { @lines << _1.scrub }
@@ -111,16 +117,16 @@ module BreakCheck
       raise NotStarted, "not ready after #{@profile.server.start_timeout}s" unless @lines.closed?
 
       # The output ended: the server exited, or closed it and is killed now.
-      status = @children.kill(take_pid)
+      status = @children.kill(@pid)
       release
       raise NotStarted, "exited with #{exit_reason(status)}"
     end
 
-    # Writes without blocking past the deadline, so a server that stops
-    # reading its stdin can't hold a request forever: at the deadline it
-    # gives up, and the answer it waits for times out.
+    # Writes without blocking past the deadline, so a server that stops or
+    # slows reading its stdin can't hold a request: at the deadline it gives
+    # up, and the answer it waits for times out.
     def send_request(request, deadline)
-      until request.empty?
+      until request.empty? || clock >= deadline
         written = @stdin.write_nonblock(request, exception: false)
         if written == :wait_writable
           return unless IO.select(nil, [@stdin], nil, [deadline - clock, 0].max)
@@ -130,10 +136,11 @@ module BreakCheck
       end
     end
 
-    # Collects the request's output up to its own done line.
+    # Collects the request's output up to its own done line, until the
+    # deadline: a line still queued then, the done line included, is late.
     def answer(id, deadline)
       output = +""
-      while (line = next_line(deadline))
+      while clock < deadline && (line = next_line(deadline))
         done = DONE.match(line.delete_suffix("\n"))
         return TestRun.new(output:, status: STATUSES.fetch(done[2])) if done && done[1] == id
 
@@ -143,27 +150,24 @@ module BreakCheck
     end
 
     def timed_out(output)
-      @children.stop(take_pid)
+      @children.stop(@pid)
       finish(output, :timed_out)
     end
 
     def died(output)
-      @children.kill(take_pid) if @pid
+      @children.kill(@pid) if @pid
       finish(output, :died)
     end
 
     # The run, with what the server printed that was not read yet: a crash
-    # message, say.
+    # message, say. Only what is queued now is taken, so output that never
+    # ends (a process outside the group still writing) can't hold the run.
     def finish(output, status)
       @reader.join(STOP_GRACE)
-      output += @lines.pop until @lines.empty?
+      output += Array.new(@lines.size) { @lines.pop }.join
       release
       TestRun.new(output:, status:)
     end
-
-    # The pid, forgotten before its group is reaped, so an interrupt after the
-    # reap never signals a pid another process may have taken.
-    def take_pid = @pid.tap { @pid = nil }
 
     def release
       @pid = nil

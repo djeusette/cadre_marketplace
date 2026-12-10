@@ -26,6 +26,28 @@ when "crash" then Process.kill("KILL", Process.pid)
 when "deaf"
   puts "@@break-check ready"
   sleep
+# Ready; answers a request as soon as its id is read, then reads the rest
+# at 50 KB/s.
+when "early_answer"
+  puts "@@break-check ready"
+  puts "@@break-check done #{$stdin.read(64)[/"id":"(\h+)"/, 1]} 0"
+  loop do
+    $stdin.read(1024) or sleep
+    sleep 0.02
+  end
+# Ready; keeps every byte of its stdin in .stdin, and lives through the
+# runner's TERM until its KILL.
+when "record_stdin"
+  trap("TERM", "IGNORE")
+  puts "@@break-check ready"
+  loop { File.write(".stdin", $stdin.readpartial(65_536), mode: "ab") }
+# Ready, then reads its stdin at 50 KB/s and never answers.
+when "slow_reader"
+  puts "@@break-check ready"
+  loop do
+    $stdin.read(1024) or sleep
+    sleep 0.02
+  end
 end
 
 # EOF stops the server, even mid-request, unless it ignores EOF.
@@ -73,6 +95,19 @@ loop do
     done(id, 1)
   when "cold" then done(id, "cold")
   when "die" then exit 4
+  when "flood" then loop { puts "x" * 100 }
+  # A process outside the group keeps writing to the output; the server dies.
+  when "escape_flood"
+    fork do
+      Process.setsid
+      File.write(".escaped_pid", Process.pid.to_s)
+      loop do
+        puts "x" * 100
+        sleep 0.001
+      end
+    end
+    sleep 0.05 until File.exist?(".escaped_pid")
+    exit 4
   else
     before, answer_as = SERVER_MODES.fetch(mode, ["", mode])
     output, status = FakeTests.run(answer_as, tests)

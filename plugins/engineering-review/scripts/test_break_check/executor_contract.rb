@@ -7,7 +7,7 @@ require_relative "../break_check"
 module ExecutorContract
   def test_contract_a_green_run_passes
     with_repo(fake_files("pass")) do
-      run = make_executor(timeout: 10).start.run(["test/a_test.exs"], changed: [])
+      run = make_executor(timeout: 5).start.run(["test/a_test.exs"], changed: [])
 
       assert_equal :passed, run.status
       assert_includes run.output, "0 failures"
@@ -16,7 +16,7 @@ module ExecutorContract
 
   def test_contract_a_red_run_fails_with_its_output
     with_repo(fake_files("fail")) do
-      run = make_executor(timeout: 10).start.run(["test/a_test.exs"], changed: [])
+      run = make_executor(timeout: 5).start.run(["test/a_test.exs"], changed: [])
 
       assert_equal :failed, run.status
       assert_includes run.output, "1) test big (ATest)"
@@ -26,7 +26,7 @@ module ExecutorContract
   def test_contract_utf_8_output_whatever_the_locale
     with_repo(fake_files("fail_utf8")) do
       with_ascii_locale do
-        run = make_executor(timeout: 10).start.run(["test/a_test.exs"], changed: [])
+        run = make_executor(timeout: 5).start.run(["test/a_test.exs"], changed: [])
 
         assert_includes run.output, "test a → b (ATest)"
       end
@@ -35,7 +35,7 @@ module ExecutorContract
 
   def test_contract_output_that_is_not_utf_8_is_scrubbed
     with_repo(fake_files("bad_bytes")) do
-      run = make_executor(timeout: 10).start.run(["test/a_test.exs"], changed: [])
+      run = make_executor(timeout: 5).start.run(["test/a_test.exs"], changed: [])
 
       assert_predicate run.output, :valid_encoding?
       assert_includes run.output, "1) test big (ATest)"
@@ -57,7 +57,7 @@ module ExecutorContract
 
   def test_contract_output_is_carried_whole
     with_repo(fake_files("big")) do
-      run = make_executor(timeout: 10).start.run(["test/a_test.exs"], changed: [])
+      run = make_executor(timeout: 5).start.run(["test/a_test.exs"], changed: [])
 
       assert_equal :failed, run.status
       assert_operator run.output.bytesize, :>=, 1_000_000
@@ -67,7 +67,7 @@ module ExecutorContract
 
   def test_contract_stop_leaves_no_process
     with_repo(fake_files("pass")) do
-      executor = make_executor(timeout: 10).start
+      executor = make_executor(timeout: 5).start
       executor.run(["test/a_test.exs"], changed: [])
 
       assert_nil executor.stop

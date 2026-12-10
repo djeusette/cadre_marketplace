@@ -13,7 +13,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_a_server_executor_is_a_server_alive_once_started
     with_repo(fake_files("pass")) do
-      executor = make_executor(timeout: 3)
+      executor = make_executor(timeout: 2)
 
       refute_predicate executor, :alive?
       assert_predicate executor.start, :alive?
@@ -23,7 +23,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_a_server_is_in_breaks_child_while_it_runs
     with_repo(fake_files("pass")) do
-      make_executor(timeout: 3).start
+      make_executor(timeout: 2).start
 
       assert_equal [File.read(".server_pid").to_i], children.pids
       assert_equal "#{File.read(".server_pid")}\n", File.read(".breaks/child")
@@ -56,7 +56,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_a_ready_line_ending_in_crlf_is_read
     with_repo(fake_files("pass").merge(".server_mode" => "ready_crlf")) do
-      assert_predicate make_executor(timeout: 3).start, :alive?
+      assert_predicate make_executor(timeout: 2).start, :alive?
     end
   end
 
@@ -76,7 +76,7 @@ class ServerExecutorTest < Minitest::Test
   def test_stop_leaves_no_pipe_open
     with_repo(fake_files("pass")) do
       open_before = Dir.children("/dev/fd").size
-      executor = make_executor(timeout: 3).start
+      executor = make_executor(timeout: 2).start
       executor.run(["test/a_test.exs"], changed: [])
 
       executor.stop
@@ -88,7 +88,7 @@ class ServerExecutorTest < Minitest::Test
   def test_a_dead_server_leaves_no_pipe_open
     with_repo(fake_files("die")) do
       open_before = Dir.children("/dev/fd").size
-      executor = make_executor(timeout: 3).start
+      executor = make_executor(timeout: 2).start
 
       executor.run(["test/a_test.exs"], changed: ["lib/a.ex"])
 
@@ -98,7 +98,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_one_server_takes_many_requests
     with_repo(fake_files("pass")) do
-      executor = make_executor(timeout: 3).start
+      executor = make_executor(timeout: 2).start
 
       statuses = 3.times.map { executor.run(["test/a_test.exs"], changed: []).status }
 
@@ -109,7 +109,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_a_refusal_before_ready_raises_refused
     with_repo(fake_files("pass").merge(".server_mode" => "refuse")) do
-      executor = make_executor(timeout: 3)
+      executor = make_executor(timeout: 2)
 
       error = assert_raises(BreakCheck::Refused) { executor.start }
 
@@ -121,7 +121,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_an_infrastructure_failure_before_ready_raises_not_started
     with_repo(fake_files("pass").merge(".server_mode" => "infra")) do
-      executor = make_executor(timeout: 3)
+      executor = make_executor(timeout: 2)
 
       error = assert_raises(BreakCheck::NotStarted) { executor.start }
 
@@ -145,7 +145,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_a_server_that_exits_before_ready_raises_not_started
     with_repo(fake_files("pass").merge(".server_mode" => "exit")) do
-      executor = make_executor(timeout: 3)
+      executor = make_executor(timeout: 2)
 
       error = assert_raises(BreakCheck::NotStarted) { executor.start }
 
@@ -157,7 +157,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_a_server_killed_before_ready_names_the_signal
     with_repo(fake_files("pass").merge(".server_mode" => "crash")) do
-      error = assert_raises(BreakCheck::NotStarted) { make_executor(timeout: 3).start }
+      error = assert_raises(BreakCheck::NotStarted) { make_executor(timeout: 2).start }
 
       assert_equal "exited with signal 9", error.message
     end
@@ -165,7 +165,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_cold_status_comes_back_as_cold
     with_repo(fake_files("cold")) do
-      run = make_executor(timeout: 3).start.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+      run = make_executor(timeout: 2).start.run(["test/a_test.exs"], changed: ["lib/a.ex"])
 
       assert_equal :cold, run.status
     end
@@ -173,7 +173,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_a_server_dying_mid_request_is_died_and_not_alive
     with_repo(fake_files("die")) do
-      executor = make_executor(timeout: 3).start
+      executor = make_executor(timeout: 2).start
 
       run = executor.run(["test/a_test.exs"], changed: ["lib/a.ex"])
 
@@ -186,7 +186,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_a_request_after_a_death_is_died
     with_repo(fake_files("die")) do
-      executor = make_executor(timeout: 3).start
+      executor = make_executor(timeout: 2).start
       executor.run(["test/a_test.exs"], changed: ["lib/a.ex"])
 
       assert_equal :died, executor.run(["test/a_test.exs"], changed: []).status
@@ -204,7 +204,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_a_done_line_with_another_id_is_output
     with_repo(fake_files("pass").merge("test/spoof_test.exs" => "test")) do
-      run = make_executor(timeout: 3).start.run(["test/spoof_test.exs"], changed: [])
+      run = make_executor(timeout: 2).start.run(["test/spoof_test.exs"], changed: [])
 
       assert_equal :passed, run.status
       assert_includes run.output, "@@break-check done 00000000 0\n"
@@ -215,7 +215,7 @@ class ServerExecutorTest < Minitest::Test
   # Review Focus 1.
   def test_a_done_line_ending_in_crlf_is_read
     with_repo(fake_files("crlf")) do
-      run = make_executor(timeout: 3).start.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+      run = make_executor(timeout: 2).start.run(["test/a_test.exs"], changed: ["lib/a.ex"])
 
       assert_equal :passed, run.status
       assert_equal "Finished in 0.1 seconds\n3 tests, 0 failures\n", run.output
@@ -225,7 +225,7 @@ class ServerExecutorTest < Minitest::Test
   # Review Focus 2.
   def test_ready_mid_request_is_output
     with_repo(fake_files("ready_again")) do
-      run = make_executor(timeout: 3).start.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+      run = make_executor(timeout: 2).start.run(["test/a_test.exs"], changed: ["lib/a.ex"])
 
       assert_equal :failed, run.status
       assert_includes run.output, "@@break-check ready\n"
@@ -236,7 +236,7 @@ class ServerExecutorTest < Minitest::Test
   # Review Focus 4: the write meets a closed pipe, and is no exception.
   def test_a_server_gone_after_ready_makes_the_next_request_died
     with_repo(fake_files("pass").merge(".server_mode" => "exit_after_ready")) do
-      executor = make_executor(timeout: 3).start
+      executor = make_executor(timeout: 2).start
       wait_for { exited?(File.read(".server_pid").to_i) }
 
       run = executor.run(["test/a_test.exs"], changed: [])
@@ -250,7 +250,7 @@ class ServerExecutorTest < Minitest::Test
   # What a server printed before it died is kept, a crash message included.
   def test_a_server_gone_after_ready_keeps_what_it_printed
     with_repo(fake_files("pass").merge(".server_mode" => "crash_after_ready")) do
-      executor = make_executor(timeout: 3).start
+      executor = make_executor(timeout: 2).start
       wait_for { exited?(File.read(".server_pid").to_i) }
 
       run = executor.run(["test/a_test.exs"], changed: [])
@@ -264,7 +264,7 @@ class ServerExecutorTest < Minitest::Test
     with_repo(fake_files("pass")) do
       tests = ["test/a_test.exs", *Array.new(2_000) { "test/#{"x" * 100}_#{_1}_test.exs" }]
 
-      run = make_executor(timeout: 3).start.run(tests, changed: [])
+      run = make_executor(timeout: 2).start.run(tests, changed: [])
 
       assert_equal :passed, run.status
     end
@@ -286,16 +286,86 @@ class ServerExecutorTest < Minitest::Test
     end
   end
 
+  # A server that keeps reading, too slowly, frees room in the pipe on and
+  # on: the write still ends at the deadline.
+  def test_a_request_a_server_reads_too_slowly_times_out
+    with_repo(fake_files("pass").merge(".server_mode" => "slow_reader")) do
+      executor = make_executor(timeout: 1).start
+      tests = ["test/a_test.exs", *Array.new(20_000) { "test/#{"x" * 100}_#{_1}_test.exs" }]
+
+      request = Thread.new { executor.run(tests, changed: []) }
+
+      assert request.join(10), "the request's write ran past its timeout"
+      assert_equal :timed_out, request.value.status
+      assert group_gone?(File.read(".server_pid").to_i), "the slow server's group is still there"
+    end
+  end
+
+  # The deadline is checked before every write: here it passes while the
+  # request is built, so none of it is sent.
+  def test_a_request_past_its_deadline_is_never_sent
+    with_repo(fake_files("pass").merge(".server_mode" => "record_stdin")) do
+      executor = make_executor(timeout: 0.001).start
+      tests = ["test/a_test.exs", *Array.new(20_000) { "test/#{"x" * 100}_#{_1}_test.exs" }]
+
+      run = executor.run(tests, changed: [])
+
+      assert_equal :timed_out, run.status
+      refute File.exist?(".stdin"), "the request was written past its deadline"
+    end
+  end
+
+  # An answer still queued when the deadline passes comes too late.
+  def test_an_answer_queued_past_the_deadline_is_timed_out
+    with_repo(fake_files("pass").merge(".server_mode" => "early_answer")) do
+      executor = make_executor(timeout: 0.5).start
+      tests = ["test/a_test.exs", *Array.new(20_000) { "test/#{"x" * 100}_#{_1}_test.exs" }]
+
+      run = executor.run(tests, changed: [])
+
+      assert_equal :timed_out, run.status
+    end
+  end
+
+  # A process that left the group and keeps writing keeps the output from
+  # ending: the run still ends at its timeout, with what was queued.
+  def test_output_from_outside_the_group_cant_hold_a_run
+    with_repo(fake_files("escape_flood")) do
+      executor = make_executor(timeout: 1).start
+
+      request = Thread.new { executor.run(["test/a_test.exs"], changed: ["lib/a.ex"]) }
+
+      assert request.join(15), "the run never ended"
+      assert_equal :timed_out, request.value.status
+    ensure
+      escaped = File.read(".escaped_pid").to_i if File.exist?(".escaped_pid")
+      Process.kill("KILL", escaped) if escaped
+    end
+  end
+
+  # Output that never stops can't hold a request past its timeout.
+  def test_a_server_flooding_output_times_out
+    with_repo(fake_files("flood")) do
+      executor = make_executor(timeout: 1).start
+
+      request = Thread.new { executor.run(["test/a_test.exs"], changed: ["lib/a.ex"]) }
+
+      assert request.join(10), "the request ran past its timeout"
+      assert_equal :timed_out, request.value.status
+      assert group_gone?(File.read(".server_pid").to_i), "the flooding server's group is still there"
+    end
+  end
+
   def test_stop_ends_a_server_that_stops_on_eof
     with_repo(fake_files("pass")) do
-      executor = make_executor(timeout: 3).start
+      executor = make_executor(timeout: 2).start
       pid = File.read(".server_pid").to_i
 
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       executor.stop
       elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 
-      assert_operator elapsed, :<, 5, "stop waited out its grace for a server that stops on EOF"
+      assert_operator elapsed, :<, 1, "stop waited past the output for a server that stops on EOF"
       assert group_gone?(pid), "the stopped server is still there"
       refute_predicate executor, :alive?
     end
@@ -303,7 +373,7 @@ class ServerExecutorTest < Minitest::Test
 
   def test_stop_kills_a_server_that_ignores_eof_after_5_seconds
     with_repo(fake_files("pass").merge(".server_mode" => "ignore_eof")) do
-      executor = make_executor(timeout: 3).start
+      executor = make_executor(timeout: 2).start
       pid = File.read(".server_pid").to_i
 
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -368,10 +438,79 @@ class ServerExecutorTest < Minitest::Test
     end
   end
 
+  # Children interrupted once in their TERM grace: the group TERMed, not yet
+  # KILLed or reaped.
+  class InterruptedInGrace < BreakCheck::Children
+    private
+
+    def sleep(seconds)
+      return super if @interrupted
+
+      @interrupted = true
+      raise Interrupt
+    end
+  end
+
+  # Children interrupted once as a KILLed group is about to be reaped.
+  class InterruptedBeforeReap < BreakCheck::Children
+    private
+
+    def reap(pid)
+      return super if @interrupted
+
+      @interrupted = true
+      raise Interrupt
+    end
+  end
+
+  # Children whose `add` is interrupted: the server is spawned, never tracked.
+  class InterruptedBeforeTracking < BreakCheck::Children
+    attr_reader :spawned
+
+    def add(pid)
+      @spawned = pid
+      raise Interrupt
+    end
+  end
+
+  def test_an_interrupt_in_a_timeouts_grace_still_reaps_the_server
+    with_repo(fake_files("hang")) do |root|
+      children = InterruptedInGrace.new(root)
+      executor = server_over(children, timeout: 1).start
+
+      assert_raises(Interrupt) { executor.run(["test/a_test.exs"], changed: ["lib/a.ex"]) }
+
+      assert group_gone?(File.read(".server_pid").to_i), "the server interrupted in its grace was never reaped"
+      assert_empty children.pids
+    end
+  end
+
+  def test_an_interrupt_before_a_stops_reap_still_reaps_the_server
+    with_repo(fake_files("pass")) do |root|
+      children = InterruptedBeforeReap.new(root)
+      executor = server_over(children, timeout: 2).start
+
+      assert_raises(Interrupt) { executor.stop }
+
+      assert group_gone?(File.read(".server_pid").to_i), "the server interrupted before its reap was never reaped"
+      assert_empty children.pids
+    end
+  end
+
+  def test_a_start_interrupted_before_the_server_is_tracked_stops_it
+    with_repo(fake_files("pass")) do |root|
+      children = InterruptedBeforeTracking.new(root)
+
+      assert_raises(Interrupt) { server_over(children, timeout: 2).start }
+
+      assert group_gone?(children.spawned), "the untracked server outlived its start"
+    end
+  end
+
   def test_an_interrupt_after_a_death_signals_the_reaped_server_no_more
     with_repo(fake_files("die")) do |root|
       children = InterruptedAfterReap.new(root)
-      executor = server_over(children, timeout: 3).start
+      executor = server_over(children, timeout: 2).start
 
       assert_raises(Interrupt) { executor.run(["test/a_test.exs"], changed: ["lib/a.ex"]) }
 
@@ -394,7 +533,7 @@ class ServerExecutorTest < Minitest::Test
     with_repo(fake_files("pass").merge(".server_mode" => "exit")) do |root|
       children = InterruptedAfterReap.new(root)
 
-      assert_raises(Interrupt) { server_over(children, timeout: 3).start }
+      assert_raises(Interrupt) { server_over(children, timeout: 2).start }
 
       assert_equal [[:kill, File.read(".server_pid").to_i]], children.signalled
     end
@@ -403,7 +542,7 @@ class ServerExecutorTest < Minitest::Test
   def test_an_interrupt_after_a_stop_signals_the_reaped_server_no_more
     with_repo(fake_files("pass")) do |root|
       children = InterruptedAfterReap.new(root)
-      executor = server_over(children, timeout: 3).start
+      executor = server_over(children, timeout: 2).start
 
       assert_raises(Interrupt) { executor.stop }
 
