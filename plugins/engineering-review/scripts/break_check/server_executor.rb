@@ -1,7 +1,7 @@
 require "json"
 require "securerandom"
+require_relative "classification"
 require_relative "executor"
-require_relative "scheduler"
 
 module BreakCheck
   # Runs tests on the profile's warm test server, over the protocol in

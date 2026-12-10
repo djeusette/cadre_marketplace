@@ -1,8 +1,7 @@
 require_relative "classification"
+require_relative "executor"
 
 module BreakCheck
-  class Refused < Error; end
-
   # Drives its workers through the breaks: every green baseline first, then
   # each break, with its infrastructure rerun, its ledger write and its
   # result line.

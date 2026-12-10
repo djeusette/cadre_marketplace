@@ -1,6 +1,6 @@
 require "fileutils"
 require "open3"
-require_relative "scheduler"
+require_relative "executor"
 
 module BreakCheck
   # A partition names a test database every worktree of a repository shares,
