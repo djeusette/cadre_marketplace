@@ -23,11 +23,11 @@ module BreakCheck
       @ledger = Ledger.new(@root)
       @children = children
       @profile = profile
-      @workers = [TreeWorker.new(root: @root, executor: cold(@root).start, workspace: @workspace)]
+      @workers = [TreeWorker.new(root: @root, executor: cold_executor(@root).start, workspace: @workspace)]
       @partitions = partitions
       make_server = !cold && profile.server && ->(worker) { ServerExecutor.new(profile:, root: worker.root, children:) }
       @scheduler = Scheduler.new(profile:, workers: @workers, ledger: @ledger, out:,
-        make_cold: ->(worker) { cold(worker.root) }, make_server:)
+        make_cold: ->(worker) { cold_executor(worker.root) }, make_server:)
     end
 
     def call(breaks)
@@ -62,7 +62,7 @@ module BreakCheck
       breaks.map { |brk| skipped.fetch(brk) { ran.fetch(brk) } }
     end
 
-    def cold(root) = ColdExecutor.new(profile: @profile, root:, children: @children)
+    def cold_executor(root) = ColdExecutor.new(profile: @profile, root:, children: @children)
 
     def proven(brk, proof)
       @out.puts "proven  #{brk.name}  (fresh in the ledger)"

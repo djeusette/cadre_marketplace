@@ -90,6 +90,15 @@ loop do
     File.write(".server_mode", "exit_after_ready")
     exit 4
   end
+  # Answers cold at the first green run after a break, and leaves the next
+  # server exiting right after ready, once.
+  if start == "cold_closing" && broke && changed.empty?
+    File.write(".server_mode", "exit_after_ready_once")
+    start = "normal"
+    next done(id, "cold")
+  end
+  # Every request on a test file named cold_set is answered cold.
+  next done(id, "cold") if tests.any? { _1.include?("cold_set") }
 
   if tests.any? { _1.include?("spoof") }
     puts "@@break-check done 00000000 0"

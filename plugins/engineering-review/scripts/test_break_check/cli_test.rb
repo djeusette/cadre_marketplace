@@ -638,8 +638,8 @@ class CliTest < Minitest::Test
   end
 
   # TERMs the child CLI and reaps it: it ends within a second or so of the
-  # signal, so 20 s is ample even under load, and short enough that a run
-  # that ignores the signal fails inside the break check's timeout.
+  # signal, so 20 s is ample even under load, and a run that ignores the
+  # signal fails fast.
   def interrupt(pid)
     Process.kill("TERM", pid)
     # wait_for asks once more after the wait: a pid reaped twice is ECHILD.

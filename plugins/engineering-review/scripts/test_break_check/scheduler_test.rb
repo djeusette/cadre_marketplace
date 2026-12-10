@@ -349,6 +349,36 @@ class SchedulerTest < Minitest::Test
       assert_raises(BreakCheck::Refused) { schedule([brk(from: "x = 1", to: "x = 2")], server: true) }
 
       assert_equal ["cold"], File.readlines(".cold_log").map { _1.split.first }
+      assert_equal 1, File.readlines(".server_starts").size
+    end
+  end
+
+  # The fake server answers cold to every request on a test file named
+  # cold_set.
+  def test_a_cold_baseline_leaves_the_later_chunks_on_the_server
+    with_repo(FILES.merge("test/cold_set_test.exs" => "test")) do
+      breaks = [mode_break("fail").with(tests: ["test/cold_set_test.exs"]), mode_break("fail_utf8", file: "lib/b.ex")]
+
+      outcomes = schedule(breaks, server: true)
+
+      assert_equal [:caught, :caught], outcomes.map(&:result)
+      assert_equal 1, File.readlines(".server_starts").size
+      assert_equal ["pass", "fail"], File.readlines(".cold_log").map { _1.split.first }
+    end
+  end
+
+  # The fake server answers cold to its closing run, and the next server
+  # exits right after ready: a death only if the cold closing run counted
+  # none.
+  def test_a_cold_closing_run_queues_the_held_proofs_and_replaces_the_server_with_no_death
+    with_repo(FILES.merge(".server_mode" => "cold_closing", "test/b_test.exs" => "test")) do
+      breaks = [mode_break("fail"), mode_break("fail_utf8", file: "lib/b.ex").with(tests: ["test/b_test.exs"])]
+
+      outcomes = schedule(breaks, server: true)
+
+      assert_equal [:caught, :caught], outcomes.map(&:result)
+      assert_equal 3, File.readlines(".server_starts").size
+      assert_equal ["pass", "fail"], File.readlines(".cold_log").map { _1.split.first }
     end
   end
 

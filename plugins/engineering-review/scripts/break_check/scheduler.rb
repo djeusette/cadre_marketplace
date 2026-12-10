@@ -8,7 +8,8 @@ module BreakCheck
   # its other verdicts that are not final rerun cold once the servers are
   # gone. A server lost mid-chunk is replaced, and the chunk goes on; one
   # that won't start, or dies twice in a row, leaves its worker cold for
-  # the rest of the run.
+  # the rest of the run. A cold answer is no death: it can't apply a run
+  # faithfully, so what it touched reruns cold.
   class Scheduler
     # A server's verdicts the cold queue reruns.
     RERUN_COLD = %i[not_caught doesnt_compile].freeze
@@ -93,7 +94,9 @@ module BreakCheck
     def server_chunk(chunk)
       tests = chunk.first.tests
       baseline = @worker.run(tests, changed: [])
-      return server_died([], chunk) if NO_VERDICT.include?(baseline.status)
+      return server_died([], chunk) if baseline.status == :died
+      # The server stays for the later chunks.
+      return @cold_queue.concat(chunk) if baseline.status == :cold
 
       refuse(tests, baseline) unless baseline.passed?
       # Every request on this server comes after this green one.
@@ -132,12 +135,13 @@ module BreakCheck
     end
 
     # A server's held proofs are kept only once a green run after them
-    # passes: a red one means a break's state leaked into the server.
+    # passes: a red one means a break's state leaked into the server, and a
+    # cold one can't vouch that it is back where it started.
     def close_chunk(tests, held)
       closing = @worker.run(tests, changed: [])
       if closing.passed?
         held.each { keep(_1) }
-      elsif NO_VERDICT.include?(closing.status)
+      elsif closing.status == :died
         server_died(breaks_of(held), [])
       else
         replace_server(breaks_of(held), [])
