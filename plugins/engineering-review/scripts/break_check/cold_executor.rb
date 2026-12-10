@@ -17,9 +17,10 @@ module BreakCheck
 
     # `changed` is ignored: every run starts from nothing.
     def run(tests, changed:)
-      env, *argv = @profile.command.call(tests)
+      env, program, *args = @profile.command.call(tests)
       reader, writer = IO.pipe(Encoding::UTF_8)
-      pid = Process.spawn(env, *argv, out: writer, err: writer, pgroup: true, chdir: @root)
+      # [program, program]: a command of one string never runs through the shell.
+      pid = Process.spawn(env, [program, program], *args, out: writer, err: writer, pgroup: true, chdir: @root)
       @children.add(pid)
       writer.close
       # Read while the run goes, or a run that prints more than a pipe holds
