@@ -12,6 +12,10 @@ module FakeTests
   # The modes only a server acts on: a cold run fails as `fail`.
   SERVER_ONLY = %w[server_misses server_compile cold die leak].freeze
 
+  # The modes whose server output adds only protocol lines to a cold run's.
+  PASSING_ON_A_SERVER = %w[crlf].freeze
+  FAILING_ON_A_SERVER = %w[ready_again].freeze
+
   def self.mode = Dir["lib/*.ex"].sort.filter_map { File.read(_1)[/mode=(\w+)/, 1] }.find { _1 != "pass" } || "pass"
 
   # What a run of the test files `files` prints, and its exit status, acting
@@ -21,8 +25,8 @@ module FakeTests
     return ["  1) test b_test (BTest)\n", 1] if files == ["test/b_test.exs"] && File.read("lib/b.ex").include?("alone_fails")
 
     case mode
-    when "pass" then [PASS, 0]
-    when "fail", *SERVER_ONLY then [FAIL, 1]
+    when "pass", *PASSING_ON_A_SERVER then [PASS, 0]
+    when "fail", *SERVER_ONLY, *FAILING_ON_A_SERVER then [FAIL, 1]
     when "child" then ["  1) test child #{File.exist?(".breaks/child") ? "tracked" : "missing"} (ATest)\n", 1]
     # More than any pipe buffer holds: a runner that reads only after the
     # exit never sees one.
@@ -57,14 +61,14 @@ module FakeTests
     end
   end
 
-  # Whether the fake server whose pid .server_pid holds is running.
+  # Whether the fake server whose pid .server_pid holds is running. kill(0)
+  # answers for a zombie too, so ps tells: no line once it is gone, Z while
+  # it is a zombie.
   def self.server_alive?
     return false unless File.exist?(".server_pid")
 
-    Process.kill(0, File.read(".server_pid").to_i)
-    true
-  rescue Errno::ESRCH, Errno::EPERM
-    false
+    state = IO.popen(["ps", "-o", "stat=", "-p", File.read(".server_pid").strip], &:read)
+    !state.empty? && !state.start_with?("Z")
   end
 end
 
