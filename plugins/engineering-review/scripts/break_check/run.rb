@@ -2,6 +2,7 @@ require_relative "breaks"
 require_relative "children"
 require_relative "cold_executor"
 require_relative "ledger"
+require_relative "partition_claims"
 require_relative "profile"
 require_relative "scheduler"
 require_relative "tree_worker"
@@ -19,6 +20,7 @@ module BreakCheck
       @children = children
       executor = ColdExecutor.new(profile:, root: @root, children: @children).start
       worker = TreeWorker.new(root: @root, executor:, workspace: @workspace)
+      @partitions = [profile.partition].compact
       @scheduler = Scheduler.new(profile:, workers: [worker], ledger: @ledger, out:)
     end
 
@@ -28,7 +30,7 @@ module BreakCheck
           problems = Breaks.problems(breaks, root: @root) + @ledger.name_conflicts(breaks)
           raise Refused, problems.join("\n") if problems.any?
 
-          outcomes = outcomes(breaks)
+          outcomes = PartitionClaims.claim(@root, @partitions) { outcomes(breaks) }
           summary(outcomes)
           outcomes
         ensure

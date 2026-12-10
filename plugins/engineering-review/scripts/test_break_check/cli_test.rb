@@ -450,6 +450,26 @@ class CliTest < Minitest::Test
     end
   end
 
+  def test_a_run_with_a_partition_held_elsewhere_exits_2
+    parted = FakeProfile.fields.merge("env" => {"PART" => "{partition}"})
+    with_repo(FILES.merge(".break-check.json" => RepoHelper.settings({"parted" => parted}))) do
+      lock = File.join(Dir.pwd, ".breaks", "partitions", "7.lock")
+      hold = 'require "fileutils"; FileUtils.mkdir_p(File.dirname(ARGV[0])); f = File.open(ARGV[0], File::RDWR | File::CREAT); ' \
+        'f.flock(File::LOCK_EX); puts "held"; $stdout.flush; sleep'
+      IO.popen([RbConfig.ruby, "-e", hold, lock]) do |child|
+        assert_equal "held\n", child.gets
+
+        code, out = run_cli([write_breaks([mode_break("fail")]), "--partition", "7"])
+
+        assert_equal 2, code
+        assert_includes out, "partition 7 is held by another break check (#{lock})"
+        refute File.exist?(".invoked")
+      ensure
+        Process.kill("KILL", child.pid)
+      end
+    end
+  end
+
   def test_a_partition_reaches_the_profile
     with_repo(FILES) do
       code, out = cli([write_breaks([mode_break("fail")]), "--partition", "1"])
