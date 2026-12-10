@@ -50,7 +50,7 @@ class CliTest < Minitest::Test
       code, out = cli([write_breaks([mode_break("fail"), brk(name: "b", file: "lib/b.ex", from: "alone_fails", to: "alone_fails_x", tests: ["test/b_test.exs"])])])
 
       assert_equal 2, code
-      assert_includes out, "test b_test (BTest)"
+      assert_includes out, "the tests are not green before their breaks (tree: test/b_test.exs):\ntest b_test (BTest)"
     end
   end
 

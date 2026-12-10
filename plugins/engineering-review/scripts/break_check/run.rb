@@ -5,6 +5,7 @@ require_relative "ledger"
 require_relative "partition_claims"
 require_relative "profile"
 require_relative "scheduler"
+require_relative "server_executor"
 require_relative "tree_worker"
 require_relative "workspace"
 
@@ -20,10 +21,12 @@ module BreakCheck
       @workspace = Workspace.new(@root, out:)
       @ledger = Ledger.new(@root)
       @children = children
-      executor = ColdExecutor.new(profile:, root: @root, children: @children).start
-      worker = TreeWorker.new(root: @root, executor:, workspace: @workspace)
+      @profile = profile
+      @workers = [TreeWorker.new(root: @root, executor: cold(@root).start, workspace: @workspace)]
       @partitions = partitions
-      @scheduler = Scheduler.new(profile:, workers: [worker], ledger: @ledger, out:)
+      make_server = profile.server && ->(worker) { ServerExecutor.new(profile:, root: worker.root, children:) }
+      @scheduler = Scheduler.new(profile:, workers: @workers, ledger: @ledger, out:,
+        make_cold: ->(worker) { cold(worker.root) }, make_server:)
     end
 
     def call(breaks)
@@ -32,7 +35,12 @@ module BreakCheck
           problems = Breaks.problems(breaks, root: @root) + @ledger.name_conflicts(breaks)
           raise Refused, problems.join("\n") if problems.any?
 
-          outcomes = PartitionClaims.claim(@root, @partitions) { outcomes(breaks) }
+          outcomes = PartitionClaims.claim(@root, @partitions) do
+            outcomes(breaks)
+          ensure
+            # Every server stops while its partition is still claimed.
+            @workers.each(&:close)
+          end
           summary(outcomes)
           outcomes
         ensure
@@ -52,6 +60,8 @@ module BreakCheck
       ran = @scheduler.call(breaks - skipped.keys).to_h { |outcome| [outcome.brk, outcome] }
       breaks.map { |brk| skipped.fetch(brk) { ran.fetch(brk) } }
     end
+
+    def cold(root) = ColdExecutor.new(profile: @profile, root:, children: @children)
 
     def proven(brk, proof)
       @out.puts "proven  #{brk.name}  (fresh in the ledger)"
