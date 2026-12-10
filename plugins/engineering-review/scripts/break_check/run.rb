@@ -11,12 +11,12 @@ module BreakCheck
   # Checks the breaks, skips those with a fresh proof, hands the rest to a
   # scheduler and sums the outcomes up.
   class Run
-    def initialize(profile:, out: $stdout)
+    def initialize(profile:, out: $stdout, children: Children.new(Dir.pwd))
       @out = out
       @root = Dir.pwd
       @workspace = Workspace.new(@root, out:)
       @ledger = Ledger.new(@root)
-      @children = Children.new(@root)
+      @children = children
       executor = ColdExecutor.new(profile:, root: @root, children: @children).start
       worker = TreeWorker.new(root: @root, executor:, workspace: @workspace)
       @scheduler = Scheduler.new(profile:, workers: [worker], ledger: @ledger, out:)
