@@ -5,7 +5,8 @@ module BreakCheck
   #
   # - `root` → the directory whose files it breaks and runs tests in.
   # - `label` → its name in messages.
-  # - `prepare` → nil, once a break a killed run left in it is undone.
+  # - `prepare` → the files it put back, once a break a killed run left in
+  #   it is undone.
   # - `swap(brk) { … }` → the block's value, run while the file holds the
   #   break; the file is put back when the block returns or raises.
   # - `executor` → the executor its test runs go through.

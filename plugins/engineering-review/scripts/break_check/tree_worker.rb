@@ -1,4 +1,3 @@
-require "digest"
 require_relative "worker"
 
 module BreakCheck
@@ -17,10 +16,7 @@ module BreakCheck
 
     def label = "tree"
 
-    def prepare
-      @workspace.recover
-      nil
-    end
+    def prepare = @workspace.recover
 
     def swap(brk, &) = @workspace.swap(brk, &)
 
@@ -31,12 +27,7 @@ module BreakCheck
 
     def run(tests, changed:) = @executor.run(tests, changed:)
 
-    def hashes(paths)
-      paths.to_h do |path|
-        full = File.join(@root, path)
-        [path, File.file?(full) ? Digest::SHA256.file(full).hexdigest : nil]
-      end
-    end
+    def hashes(paths) = BreakCheck.file_hashes(@root, paths)
 
     def close = @executor.stop
   end

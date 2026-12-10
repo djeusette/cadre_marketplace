@@ -35,8 +35,7 @@ module WorkerContract
         JSON.generate(path: "lib/a.ex", content: "mode=pass\n", broken: Digest::SHA256.hexdigest("mode=garbage\n")))
       File.write(File.join(worker.root, "lib/a.ex"), "mode=garbage\n")
 
-      worker.prepare
-
+      assert_equal ["lib/a.ex"], worker.prepare
       assert_equal "mode=pass\n", File.read(File.join(worker.root, "lib/a.ex"))
     end
   end
