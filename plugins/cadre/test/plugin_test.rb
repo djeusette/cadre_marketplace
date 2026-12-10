@@ -678,7 +678,7 @@ class SkillTest < Minitest::Test
     assert_includes milestone_refusals, "app: must be lowercase letters, digits, - or _"
     refute_includes milestone, "as `cadre repo show` lists it"
     assert_includes milestone, "its `name` from `cadre repo show <repo> --json`'s `targets`"
-    assert_includes milestone, "When it can't be connected yet, tell the person and ask"
+    assert_includes milestone, "when it can't be connected yet, tell the person and ask whether to wait, or to open the pull request with a `Cadre:` line that names no app"
     assert_includes link_section, "takes a connected app's name from `cadre repo show <repo> --json`"
     ["`app: <repo> has no app <app>. Its apps: …`", "`app: <repo> has no app connected yet: …`"].each { |text| assert_includes milestone_refusals, text }
     refute_includes milestone, "app: needs a milestone"
