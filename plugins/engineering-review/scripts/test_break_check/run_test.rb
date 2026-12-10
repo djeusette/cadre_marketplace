@@ -161,10 +161,6 @@ class RunTest < Minitest::Test
     end
   end
 
-  def test_a_signal_with_no_test_run_in_flight_stops_nothing
-    assert_nil BreakCheck::Run.new(profile: FakeProfile.call).send(:kill_child)
-  end
-
   def test_the_signal_handlers_in_place_before_a_run_are_back_after_it
     with_repo(FILES) do
       handler = proc {}

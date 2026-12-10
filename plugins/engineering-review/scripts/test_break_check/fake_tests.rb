@@ -20,6 +20,12 @@ when "fail"
 when "child"
   puts "  1) test child #{File.exist?(".breaks/child") ? "tracked" : "missing"} (ATest)"
   exit 1
+when "big"
+  # More than any pipe buffer holds: a runner that reads only after the
+  # exit never sees one.
+  print(("x" * 99 + "\n") * 10_000)
+  puts "  1) test big (ATest)"
+  exit 1
 when "names_but_pass"
   puts "  1) test big (ATest)\n3 tests, 0 failures"
 when "fail_utf8"

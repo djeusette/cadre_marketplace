@@ -1,4 +1,6 @@
 require_relative "breaks"
+require_relative "children"
+require_relative "cold_executor"
 require_relative "ledger"
 require_relative "profile"
 require_relative "workspace"
@@ -7,11 +9,6 @@ module BreakCheck
   class Refused < Error; end
 
   Outcome = Data.define(:brk, :result, :tests_failed, :reason)
-
-  # One run of the test command: what it printed and how it ended.
-  TestRun = Data.define(:output, :status, :timed_out) do
-    def passed? = !timed_out && status.success?
-  end
 
   # Runs breaks one at a time, each on a set of tests that ran green first,
   # exactly as the break runs them, and records a break as caught only when
@@ -26,6 +23,8 @@ module BreakCheck
       @root = Dir.pwd
       @workspace = Workspace.new(@root, out:)
       @ledger = Ledger.new(@root)
+      @children = Children.new(@root)
+      @executor = ColdExecutor.new(profile:, root: @root, children: @children).start
     end
 
     def call(breaks)
@@ -40,6 +39,8 @@ module BreakCheck
           breaks.map { |brk| proofs[brk] ? proven(brk, proofs[brk]) : run_break(brk) }.tap { summary(_1) }
         end
       end
+    ensure
+      @children.stop_all
     end
 
     private
@@ -50,7 +51,7 @@ module BreakCheck
     end
 
     def baseline(tests)
-      run = execute(tests)
+      run = @executor.run(tests, changed: [])
       return if run.passed?
 
       names = names(run.output)
@@ -71,18 +72,18 @@ module BreakCheck
       outcome
     end
 
-    def attempt(brk) = classify(brk, execute(brk.tests))
+    def attempt(brk) = classify(brk, @executor.run(brk.tests, changed: []))
 
     def classify(brk, run)
       output = run.output
-      return Outcome.new(brk:, result: :inconclusive, tests_failed: [], reason: "timed out after #{@profile.timeout}s") if run.timed_out
+      return Outcome.new(brk:, result: :inconclusive, tests_failed: [], reason: "timed out after #{@profile.timeout}s") if run.status == :timed_out
       return Outcome.new(brk:, result: :doesnt_compile, tests_failed: [], reason: nil) if output.match?(@profile.compile_error)
       return :infrastructure if @profile.infrastructure && output.match?(@profile.infrastructure)
       return Outcome.new(brk:, result: :inconclusive, tests_failed: [], reason: "another test run") if @profile.refusal && output.match?(@profile.refusal)
 
       names = names(output)
-      return Outcome.new(brk:, result: :caught, tests_failed: names, reason: nil) if names.any? && !run.status.success?
-      return Outcome.new(brk:, result: :not_caught, tests_failed: [], reason: nil) if run.status.success?
+      return Outcome.new(brk:, result: :caught, tests_failed: names, reason: nil) if names.any? && run.status == :failed
+      return Outcome.new(brk:, result: :not_caught, tests_failed: [], reason: nil) if run.passed?
 
       Outcome.new(brk:, result: :inconclusive, tests_failed: [], reason: "failed with no test named: #{tail(output, 3).tr("\n", " ")}")
     end
@@ -91,43 +92,11 @@ module BreakCheck
 
     def tail(output, lines = TAIL) = output.lines.last(lines).join
 
-    # Runs the test command in its own process group, so a timeout or an
-    # interrupt stops it and everything it started.
-    def execute(tests)
-      env, *argv = @profile.command.call(tests)
-      reader, writer = IO.pipe(Encoding::UTF_8)
-      @child = Process.spawn(env, *argv, out: writer, err: writer, pgroup: true, chdir: @root)
-      writer.close
-      @workspace.track_child(@child) do
-        output = Thread.new { reader.read.scrub }
-        timed_out = output.join(@profile.timeout).nil?
-        kill_child if timed_out
-        _, status = Process.wait2(@child)
-        TestRun.new(output: output.value, status:, timed_out:)
-      end
-    ensure
-      @child = nil
-      reader&.close
-    end
-
-    def kill_child
-      return unless @child
-
-      signal_group("TERM")
-      sleep 0.5
-      signal_group("KILL")
-    end
-
-    # macOS answers EPERM, not ESRCH, once only the group's zombie leader is left.
-    def signal_group(signal)
-      Process.kill("-#{signal}", @child)
-    rescue Errno::ESRCH, Errno::EPERM
-      nil
-    end
-
+    # A handler only raises: a trap context can't stop and reap the test
+    # run, so the ensure on the way out does.
     def with_traps
       previous = %w[INT TERM].to_h do |signal|
-        [signal, trap(signal) { kill_child; raise SignalException, signal }]
+        [signal, trap(signal) { raise SignalException, signal }]
       end
       yield
     ensure

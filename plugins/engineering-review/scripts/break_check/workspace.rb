@@ -73,14 +73,6 @@ module BreakCheck
       end
     end
 
-    # The test run in flight, so a run killed outright can name it.
-    def track_child(pid)
-      File.write(@child, pid.to_s)
-      yield
-    ensure
-      FileUtils.rm_f(@child)
-    end
-
     private
 
     # Written whole or not at all, so a kill mid-write leaves no half entry.
@@ -119,11 +111,12 @@ module BreakCheck
     def name_left_child
       return unless File.file?(@child)
 
-      pid = BreakCheck.read(@child).to_i
-      Process.kill(0, -pid)
-      @out.puts "A test run left by a killed break check may still be running; stop it with: kill -TERM -#{pid}"
-    rescue Errno::ESRCH, Errno::EPERM
-      nil
+      BreakCheck.read(@child).split.map(&:to_i).each do |pid|
+        Process.kill(0, -pid)
+        @out.puts "A test run left by a killed break check may still be running; stop it with: kill -TERM -#{pid}"
+      rescue Errno::ESRCH, Errno::EPERM
+        nil
+      end
     ensure
       FileUtils.rm_f(@child)
     end

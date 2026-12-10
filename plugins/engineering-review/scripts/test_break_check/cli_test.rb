@@ -422,6 +422,7 @@ class CliTest < Minitest::Test
       Process.wait(pid)
 
       assert_includes File.read("out.txt"), "caught  mode fail"
+      refute_includes File.read("out.txt"), "mode hang", "the run went on past the signal"
       assert_equal "mode=pass\n", File.read("lib/b.ex")
       assert_empty Dir["#{root}/.breaks/journal/*"]
       refute File.exist?("#{root}/.breaks/child")
@@ -496,21 +497,5 @@ class CliTest < Minitest::Test
   def run_cli(argv)
     out = StringIO.new
     [BreakCheck::CLI.run(argv, out:), out.string]
-  end
-
-  # kill(0) still answers for a zombie: success on Linux, EPERM on macOS.
-  def group_gone?(group)
-    Process.kill(0, -group)
-    false
-  rescue Errno::EPERM
-    false
-  rescue Errno::ESRCH
-    true
-  end
-
-  def wait_for(seconds: 15)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
-    sleep 0.05 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-    flunk "gave up waiting after #{seconds}s" unless yield
   end
 end
