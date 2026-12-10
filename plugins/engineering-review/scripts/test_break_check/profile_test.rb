@@ -242,6 +242,19 @@ class ProfileTest < Minitest::Test
     assert_equal [{"S" => BreakCheck::Profiles::SCRIPTS}, "ruby", "#{BreakCheck::Profiles::SCRIPTS}/x.rb", "t.rb"], build(fields).command.call(["t.rb"])
   end
 
+  def test_a_scripts_path_holding_backslashes_is_kept_as_it_is
+    original = BreakCheck::Profiles::SCRIPTS
+    path = "C:\\x\\0\\\\1"
+    BreakCheck::Profiles.send(:remove_const, :SCRIPTS)
+    BreakCheck::Profiles.const_set(:SCRIPTS, path)
+    fields = MINITEST.merge("server" => SERVER)
+
+    assert_equal [{"P" => "7"}, "ruby", "#{path}/s.rb"], build(fields, partition: 7).server.command.call
+  ensure
+    BreakCheck::Profiles.send(:remove_const, :SCRIPTS)
+    BreakCheck::Profiles.const_set(:SCRIPTS, original)
+  end
+
   def test_a_server_without_command_refuses
     assert_equal "profile p: server.command must be a non-empty list of strings without {files}", refusal(MINITEST.merge("server" => SERVER.except("command")))
   end

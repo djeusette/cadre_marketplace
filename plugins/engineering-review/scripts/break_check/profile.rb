@@ -79,8 +79,10 @@ module BreakCheck
       refuse(name, "doc_open and doc_close come together") if patterns[:doc_open].nil? != patterns[:doc_close].nil?
 
       takes = takes_partition?(fields)
-      Profile.new(name:, command: command(name, fields, partition), timeout: fields["timeout"], watched: fields["watched"],
-        partition:,server: server(name, fields["server"], takes, partition), **patterns)
+      raise Usage, "#{SETTINGS}: profile #{name} takes no --partition" if partition && !takes
+
+      Profile.new(name:, command: command(name, fields, takes, partition), timeout: fields["timeout"], watched: fields["watched"],
+        partition:, server: server(name, fields["server"], takes, partition), **patterns)
     end
 
     def self.check_keys(name, fields)
@@ -98,8 +100,7 @@ module BreakCheck
       unless strings?(command) && command.count("{files}") == 1 && command.first != "{files}"
         refuse(name, "command must be a list of strings holding {files} once, as a whole argument after the program")
       end
-      env = fields.fetch("env", {})
-      refuse(name, "env must map names to strings") unless env.is_a?(Hash) && env.values.all?(String)
+      check_env(name, "env", fields.fetch("env", {}))
       timeout = fields["timeout"]
       refuse(name, "timeout must be a positive number of seconds") unless timeout.is_a?(Numeric) && timeout.positive?
       refuse(name, "watched must be a list of paths") unless strings?(fields["watched"]) && fields["watched"].any?
@@ -114,46 +115,40 @@ module BreakCheck
       unless strings?(command) && command.any? && command.none? { _1.include?("{files}") }
         refuse(name, "server.command must be a non-empty list of strings without {files}")
       end
-      env = server.fetch("env", {})
-      refuse(name, "server.env must map names to strings") unless env.is_a?(Hash) && env.values.all?(String)
+      check_env(name, "server.env", server.fetch("env", {}))
       timeout = server["start_timeout"]
       refuse(name, "server.start_timeout must be a positive number of seconds") unless timeout.is_a?(Numeric) && timeout.positive?
     end
 
-    def self.strings?(value) = value.is_a?(Array) && value.all?(String)
+    def self.check_env(name, label, env)
+      refuse(name, "#{label} must map names to strings") unless env.is_a?(Hash) && env.values.all?(String)
+    end
+
+    def self.strings?(value)
+ = value.is_a?(Array) && value.all?(String)
 
     # The partition is checked when a test runs, so commands that run none
-    # (--uncovered, a replay with nothing stale) need no --partition.
-    def self.command(name, fields, partition)
+    # (--uncovered, a replay with nothing stale) need no --partition. The
+    # replacements go in blocks: a path or value holding `\0` is not a
+    # back-reference.
+    def self.command(name, fields, takes, partition)
       env = fields.fetch("env", {})
       argv = fields["command"]
-      takes_partition = takes_partition?(fields)
-      raise Usage, "#{SETTINGS}: profile #{name} takes no --partition" if partition && !takes_partition
 
       lambda do |files|
-        raise Usage, "--partition N is required to run tests with #{name}" if takes_partition && !partition
+        raise Usage, "--partition N is required to run tests with #{name}" if takes && !partition
 
-        fill = filler(partition)
+        fill = ->(text) { text.gsub("{partition}") { partition.to_s }.gsub("{scripts}") { SCRIPTS } }
         [env.transform_values(&fill), *argv.flat_map { _1 == "{files}" ? files : [fill.call(_1)] }]
       end
     end
 
-    def self.filler(partition) = ->(text) { text.gsub("{partition}", partition.to_s).gsub("{scripts}", SCRIPTS) }
-
-    # Nil when the profile names no server. The partition is checked when
-    # the command is called, as the profile's own is.
-    def self.server(name, fields, takes_partition, partition)
+    # Nil when the profile names no server: a server takes no file list.
+    def self.server(name, fields, takes, partition)
       return unless fields
 
-      env = fields.fetch("env", {})
-      argv = fields["command"]
-      command = lambda do
-        raise Usage, "--partition N is required to run tests with #{name}" if takes_partition && !partition
-
-        fill = filler(partition)
-        [env.transform_values(&fill), *argv.map(&fill)]
-      end
-      ServerSettings.new(command:, start_timeout: fields["start_timeout"])
+      run = command(name, fields, takes, partition)
+      ServerSettings.new(command: -> { run.call([]) }, start_timeout: fields["start_timeout"])
     end
 
     # Only for fields `check_values` has passed.
