@@ -27,7 +27,7 @@ class FakeTestsTest < Minitest::Test
     end
   end
 
-  def test_a_server_that_exited_unreaped_is_not_alive
+  def test_a_server_that_exited_unreaped_is_a_zombie
     with_repo("lib/a.ex" => "mode=pass\n", "test/a_test.exs" => "test") do |root|
       zombie = Process.spawn(RbConfig.ruby, "-e", "exit")
       wait_for { IO.popen(["ps", "-o", "stat=", "-p", zombie.to_s], &:read).start_with?("Z") }
@@ -35,9 +35,21 @@ class FakeTestsTest < Minitest::Test
 
       BreakCheck::ColdExecutor.new(profile: FakeProfile.call, root:, children: BreakCheck::Children.new(root)).run(["test/a_test.exs"], changed: [])
 
-      assert_equal "pass server_alive=false\n", File.read(".cold_log")
+      assert_equal "pass server_alive=zombie\n", File.read(".cold_log")
     ensure
       Process.wait(zombie) if zombie
+    end
+  end
+
+  def test_a_server_that_exited_and_was_reaped_is_gone
+    with_repo("lib/a.ex" => "mode=pass\n", "test/a_test.exs" => "test") do |root|
+      gone = Process.spawn(RbConfig.ruby, "-e", "exit")
+      Process.wait(gone)
+      File.write(".server_pid", gone.to_s)
+
+      BreakCheck::ColdExecutor.new(profile: FakeProfile.call, root:, children: BreakCheck::Children.new(root)).run(["test/a_test.exs"], changed: [])
+
+      assert_equal "pass server_alive=false\n", File.read(".cold_log")
     end
   end
 

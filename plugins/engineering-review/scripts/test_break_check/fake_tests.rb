@@ -61,14 +61,17 @@ module FakeTests
     end
   end
 
-  # Whether the fake server whose pid .server_pid holds is running. kill(0)
-  # answers for a zombie too, so ps tells: no line once it is gone, Z while
-  # it is a zombie.
-  def self.server_alive?
-    return false unless File.exist?(".server_pid")
+  # The fake server whose pid .server_pid holds: "true" while it runs,
+  # "zombie" once it exited unreaped, "false" once no process is left.
+  # kill(0) answers for a zombie too, so ps tells: no line once it is gone,
+  # Z while it is a zombie.
+  def self.server_state
+    return "false" unless File.exist?(".server_pid")
 
     state = IO.popen(["ps", "-o", "stat=", "-p", File.read(".server_pid").strip], &:read)
-    !state.empty? && !state.start_with?("Z")
+    return "false" if state.empty?
+
+    state.start_with?("Z") ? "zombie" : "true"
   end
 end
 
@@ -76,7 +79,7 @@ if $PROGRAM_NAME == __FILE__
   File.write(".invoked", "yes")
   File.write(".runs", "x\n", mode: "a")
   mode = FakeTests.mode
-  File.write(".cold_log", "#{mode} server_alive=#{FakeTests.server_alive?}\n", mode: "a")
+  File.write(".cold_log", "#{mode} server_alive=#{FakeTests.server_state}\n", mode: "a")
   output, status = FakeTests.run(mode, ARGV)
   print output
   exit status

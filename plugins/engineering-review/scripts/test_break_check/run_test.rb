@@ -248,7 +248,7 @@ class RunTest < Minitest::Test
 
       BreakCheck::Run.new(profile: FakeProfile.call(server: true), out: StringIO.new, children:).call([mode_break("fail")])
 
-      refute FakeTests.server_alive?, "the server outlived the run"
+      assert_equal "false", FakeTests.server_state, "the server outlived the run"
     ensure
       kill_server
     end
@@ -261,7 +261,7 @@ class RunTest < Minitest::Test
       run = BreakCheck::Run.new(profile: FakeProfile.call(server: true), out: StringIO.new, children:)
 
       assert_raises(BreakCheck::Refused) { run.call(breaks) }
-      refute FakeTests.server_alive?, "the server outlived the refused run"
+      assert_equal "false", FakeTests.server_state, "the server outlived the refused run"
     ensure
       kill_server
     end

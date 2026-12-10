@@ -60,7 +60,8 @@ module BreakCheck
       return drop_server(chunk) if SERVER_DEATHS.include?(baseline.status)
 
       refuse(tests, baseline) unless baseline.passed?
-      held = chunk.filter_map { run_break(_1) }
+      held = []
+      chunk.each { run_break(_1, held) }
       close_chunk(tests, held) if @worker.executor.server?
     end
 
@@ -94,18 +95,26 @@ module BreakCheck
       raise Refused, "the tests are not green before their breaks (#{@worker.label}: #{tests.join(", ")}):\n#{detail}"
     end
 
-    # A server's caught comes back as its Proof, held for the chunk's
-    # closing run; every other verdict is final or queued cold, and nil.
-    def run_break(brk)
+    # A server's caught goes to `held`, its Proof kept only once the
+    # chunk's closing run passes; every other verdict is final or queued
+    # cold.
+    def run_break(brk, held)
       outcome = nil
       @worker.swap(brk) { outcome = verdict(brk) }
       server = @worker.executor.server?
-      return queue_cold(brk) if outcome == :cold || (server && RERUN_COLD.include?(outcome.result))
-      return final(outcome) unless outcome.result == :caught
-
-      proof = Proof.new(outcome:, line: line(brk), hashes: @worker.hashes([brk.file, *brk.tests]))
-      server ? proof : keep(proof)
+      if outcome == :cold || (server && RERUN_COLD.include?(outcome.result))
+        @cold_queue << brk
+      elsif outcome.result != :caught
+        final(outcome)
+      elsif server
+        held << proof(brk, outcome)
+      else
+        keep(proof(brk, outcome))
+      end
     end
+
+    # Taken right after the restore.
+    def proof(brk, outcome) = Proof.new(outcome:, line: line(brk), hashes: @worker.hashes([brk.file, *brk.tests]))
 
     # The Outcome of the break's run, :cold when the server can't take it.
     def verdict(brk)
@@ -125,11 +134,6 @@ module BreakCheck
 
     def line(brk) = Breaks.occurrences(BreakCheck.read(File.join(@worker.root, brk.file)), brk.from).first
 
-    def queue_cold(brk)
-      @cold_queue << brk
-      nil
-    end
-
     def keep(proof)
       outcome = proof.outcome
       @ledger.record(outcome.brk, line: proof.line, tests_failed: outcome.tests_failed, profile: @profile.name, hashes: proof.hashes)
@@ -139,7 +143,6 @@ module BreakCheck
     def final(outcome)
       @outcomes[outcome.brk] = outcome
       print_outcome(outcome)
-      nil
     end
 
     def print_outcome(outcome)
