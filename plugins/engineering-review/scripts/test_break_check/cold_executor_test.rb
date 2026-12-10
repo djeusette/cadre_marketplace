@@ -6,6 +6,15 @@ class ColdExecutorTest < Minitest::Test
   include RepoHelper
   include ExecutorContract
 
+  def test_a_cold_executor_is_alive_and_not_a_server
+    with_repo(fake_files("pass")) do
+      executor = make_executor(timeout: 10)
+
+      assert_predicate executor, :alive?
+      refute_predicate executor, :server?
+    end
+  end
+
   def test_a_run_is_in_breaks_child_while_it_runs
     with_repo(fake_files("child")) do
       run = make_executor(timeout: 10).start.run(["test/a_test.exs"], changed: [])

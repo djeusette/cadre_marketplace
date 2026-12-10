@@ -108,4 +108,4 @@ Once its tests are green, break-check the runner's own code with the runner of t
 
 ## Reference implementation
 
-This plugin's `scripts/break_check.rb` and the files under `scripts/break_check/` (`breaks.rb`, `cli.rb`, `diff.rb`, `ledger.rb`, `profile.rb`, `run.rb`, `uncovered.rb`, `workspace.rb`), with their tests in `scripts/test_break_check/`, ported from cadre's runner (djeusette/cadre#159). It is Ruby 3.2 or later, with the standard library only. Read it when the contract leaves a choice open; where the two disagree, the contract wins and the runner is fixed.
+This plugin's `scripts/break_check.rb` and the files under `scripts/break_check/` (`breaks.rb`, `children.rb`, `classification.rb`, `cli.rb`, `cold_executor.rb`, `diff.rb`, `executor.rb`, `ledger.rb`, `profile.rb`, `run.rb`, `scheduler.rb`, `test_run.rb`, `tree_worker.rb`, `uncovered.rb`, `worker.rb`, `workspace.rb`), with their tests in `scripts/test_break_check/`, ported from cadre's runner (djeusette/cadre#159). It is Ruby 3.2 or later, with the standard library only. Read it when the contract leaves a choice open; where the two disagree, the contract wins and the runner is fixed.
