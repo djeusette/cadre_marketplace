@@ -1,0 +1,333 @@
+require_relative "test_helper"
+require_relative "executor_contract"
+require_relative "fake_profile"
+
+class ServerExecutorTest < Minitest::Test
+  include RepoHelper
+  include ExecutorContract
+
+  # Every server a test starts is stopped, whatever the test did.
+  def teardown
+    @executors&.each(&:stop)
+  end
+
+  def test_a_server_executor_is_a_server_alive_once_started
+    with_repo(fake_files("pass")) do
+      executor = make_executor(timeout: 3)
+
+      refute_predicate executor, :alive?
+      assert_predicate executor.start, :alive?
+      assert_predicate executor, :server?
+    end
+  end
+
+  def test_a_server_is_in_breaks_child_while_it_runs
+    with_repo(fake_files("pass")) do
+      make_executor(timeout: 3).start
+
+      assert_equal [File.read(".server_pid").to_i], children.pids
+      assert_equal "#{File.read(".server_pid")}\n", File.read(".breaks/child")
+    end
+  end
+
+  def test_the_server_runs_from_the_root
+    with_repo(fake_files("pass")) do |root|
+      executor = BreakCheck::ServerExecutor.new(profile: FakeProfile.call(server: true), root:, children:)
+      (@executors ||= []) << executor
+
+      Dir.chdir("lib") { executor.start }
+
+      assert File.exist?(File.join(root, ".server_pid")), "the server did not start from the root"
+    end
+  end
+
+  # One string is one program's path, never a shell line.
+  def test_a_server_command_of_one_string_runs_without_a_shell
+    with_repo(fake_files("pass")) do
+      fields = FakeProfile.fields(server: true)
+      fields["server"] = fields["server"].merge("command" => ["#{RbConfig.ruby} #{FakeProfile::FAKE_SERVER}"])
+      executor = BreakCheck::ServerExecutor.new(profile: BreakCheck::Profiles.build("one", fields, partition: nil), root: Dir.pwd, children:)
+      (@executors ||= []) << executor
+
+      assert_raises(Errno::ENOENT) { executor.start }
+      refute File.exist?(".server_pid"), "a shell ran the server"
+    end
+  end
+
+  def test_a_ready_line_ending_in_crlf_is_read
+    with_repo(fake_files("pass").merge(".server_mode" => "ready_crlf")) do
+      assert_predicate make_executor(timeout: 3).start, :alive?
+    end
+  end
+
+  def test_a_profile_without_refusal_or_infrastructure_reads_start_output_as_output
+    with_repo(fake_files("pass").merge(".server_mode" => "infra")) do
+      fields = FakeProfile.fields(server: true).except("refusal", "infrastructure")
+      fields["server"] = fields["server"].merge("start_timeout" => 1)
+      executor = BreakCheck::ServerExecutor.new(profile: BreakCheck::Profiles.build("bare", fields, partition: nil), root: Dir.pwd, children:)
+      (@executors ||= []) << executor
+
+      error = assert_raises(BreakCheck::NotStarted) { executor.start }
+
+      assert_equal "not ready after 1s", error.message
+    end
+  end
+
+  def test_stop_leaves_no_pipe_open
+    with_repo(fake_files("pass")) do
+      open_before = Dir.children("/dev/fd").size
+      executor = make_executor(timeout: 3).start
+      executor.run(["test/a_test.exs"], changed: [])
+
+      executor.stop
+
+      assert_equal open_before, Dir.children("/dev/fd").size, "a pipe end is still open"
+    end
+  end
+
+  def test_a_dead_server_leaves_no_pipe_open
+    with_repo(fake_files("die")) do
+      open_before = Dir.children("/dev/fd").size
+      executor = make_executor(timeout: 3).start
+
+      executor.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+
+      assert_equal open_before, Dir.children("/dev/fd").size, "a pipe end is still open"
+    end
+  end
+
+  def test_one_server_takes_many_requests
+    with_repo(fake_files("pass")) do
+      executor = make_executor(timeout: 3).start
+
+      statuses = 3.times.map { executor.run(["test/a_test.exs"], changed: []).status }
+
+      assert_equal [:passed] * 3, statuses
+      assert_equal 1, File.readlines(".server_starts").size
+    end
+  end
+
+  def test_a_refusal_before_ready_raises_refused
+    with_repo(fake_files("pass").merge(".server_mode" => "refuse")) do
+      executor = make_executor(timeout: 3)
+
+      error = assert_raises(BreakCheck::Refused) { executor.start }
+
+      assert_equal "Another mix test run is using this partition\n", error.message
+      assert group_gone?(File.read(".server_pid").to_i), "the refusing server's group is still there"
+      assert_empty children.pids
+    end
+  end
+
+  def test_an_infrastructure_failure_before_ready_raises_not_started
+    with_repo(fake_files("pass").merge(".server_mode" => "infra")) do
+      executor = make_executor(timeout: 3)
+
+      error = assert_raises(BreakCheck::NotStarted) { executor.start }
+
+      assert_equal "infrastructure", error.message
+      assert group_gone?(File.read(".server_pid").to_i), "the server's group is still there"
+    end
+  end
+
+  def test_a_server_never_ready_raises_not_started_and_is_gone
+    with_repo(fake_files("pass").merge(".server_mode" => "never_ready")) do
+      executor = make_executor(timeout: 10, start_timeout: 1)
+
+      error = assert_raises(BreakCheck::NotStarted) { executor.start }
+
+      assert_equal "not ready after 1s", error.message
+      assert group_gone?(File.read(".server_pid").to_i), "the server that never got ready is still there"
+      assert_empty children.pids
+      refute_predicate executor, :alive?
+    end
+  end
+
+  def test_a_server_that_exits_before_ready_raises_not_started
+    with_repo(fake_files("pass").merge(".server_mode" => "exit")) do
+      executor = make_executor(timeout: 3)
+
+      error = assert_raises(BreakCheck::NotStarted) { executor.start }
+
+      assert_equal "exited with 3", error.message
+      assert group_gone?(File.read(".server_pid").to_i), "the exited server was never reaped"
+      assert_empty children.pids
+    end
+  end
+
+  def test_a_server_killed_before_ready_names_the_signal
+    with_repo(fake_files("pass").merge(".server_mode" => "crash")) do
+      error = assert_raises(BreakCheck::NotStarted) { make_executor(timeout: 3).start }
+
+      assert_equal "exited with signal 9", error.message
+    end
+  end
+
+  def test_cold_status_comes_back_as_cold
+    with_repo(fake_files("cold")) do
+      run = make_executor(timeout: 3).start.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+
+      assert_equal :cold, run.status
+    end
+  end
+
+  def test_a_server_dying_mid_request_is_died_and_not_alive
+    with_repo(fake_files("die")) do
+      executor = make_executor(timeout: 3).start
+
+      run = executor.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+
+      assert_equal :died, run.status
+      refute_predicate executor, :alive?
+      assert group_gone?(File.read(".server_pid").to_i), "the dead server was never reaped"
+      assert_empty children.pids
+    end
+  end
+
+  def test_a_request_after_a_death_is_died
+    with_repo(fake_files("die")) do
+      executor = make_executor(timeout: 3).start
+      executor.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+
+      assert_equal :died, executor.run(["test/a_test.exs"], changed: []).status
+    end
+  end
+
+  def test_a_timed_out_server_is_not_alive
+    with_repo(fake_files("hang")) do
+      executor = make_executor(timeout: 1).start
+      executor.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+
+      refute_predicate executor, :alive?
+    end
+  end
+
+  def test_a_done_line_with_another_id_is_output
+    with_repo(fake_files("pass").merge("test/spoof_test.exs" => "test")) do
+      run = make_executor(timeout: 3).start.run(["test/spoof_test.exs"], changed: [])
+
+      assert_equal :passed, run.status
+      assert_includes run.output, "@@break-check done 00000000 0\n"
+      assert_includes run.output, "0 failures"
+    end
+  end
+
+  # Review Focus 1.
+  def test_a_done_line_ending_in_crlf_is_read
+    with_repo(fake_files("crlf")) do
+      run = make_executor(timeout: 3).start.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+
+      assert_equal :passed, run.status
+      assert_equal "Finished in 0.1 seconds\n3 tests, 0 failures\n", run.output
+    end
+  end
+
+  # Review Focus 2.
+  def test_ready_mid_request_is_output
+    with_repo(fake_files("ready_again")) do
+      run = make_executor(timeout: 3).start.run(["test/a_test.exs"], changed: ["lib/a.ex"])
+
+      assert_equal :failed, run.status
+      assert_includes run.output, "@@break-check ready\n"
+      assert_includes run.output, "1) test big (ATest)"
+    end
+  end
+
+  # Review Focus 4: the write meets a closed pipe, and is no exception.
+  def test_a_server_gone_after_ready_makes_the_next_request_died
+    with_repo(fake_files("pass").merge(".server_mode" => "exit_after_ready")) do
+      executor = make_executor(timeout: 3).start
+      wait_for { exited?(File.read(".server_pid").to_i) }
+
+      run = executor.run(["test/a_test.exs"], changed: [])
+
+      assert_equal :died, run.status
+      refute_predicate executor, :alive?
+      assert_empty children.pids
+    end
+  end
+
+  def test_stop_ends_a_server_that_stops_on_eof
+    with_repo(fake_files("pass")) do
+      executor = make_executor(timeout: 3).start
+      pid = File.read(".server_pid").to_i
+
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      executor.stop
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+      assert_operator elapsed, :<, 5, "stop waited out its grace for a server that stops on EOF"
+      assert group_gone?(pid), "the stopped server is still there"
+      refute_predicate executor, :alive?
+    end
+  end
+
+  def test_stop_kills_a_server_that_ignores_eof_after_5_seconds
+    with_repo(fake_files("pass").merge(".server_mode" => "ignore_eof")) do
+      executor = make_executor(timeout: 3).start
+      pid = File.read(".server_pid").to_i
+
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      executor.stop
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+      assert_operator elapsed, :>=, 5, "stop killed the server before its 5 s"
+      assert_operator elapsed, :<, 7, "stop waited past 5 s"
+      assert group_gone?(pid), "the server that ignores EOF is still there"
+      assert_empty children.pids
+    end
+  end
+
+  # The caller's ensure (a swap's restore) runs only once the server is gone.
+  def test_an_interrupted_request_stops_the_server_before_it_leaves
+    with_repo(fake_files("hang")) do
+      executor = make_executor(timeout: 60).start
+      interrupter = interrupt_once { File.exist?(".hang-pid") }
+
+      assert_raises(Interrupt) { executor.run(["test/a_test.exs"], changed: ["lib/a.ex"]) }
+
+      assert group_gone?(File.read(".server_pid").to_i), "the interrupted server outlived the request"
+      assert_empty children.pids
+      refute_predicate executor, :alive?
+    ensure
+      interrupter&.join
+    end
+  end
+
+  def test_an_interrupted_start_stops_the_server_before_it_leaves
+    with_repo(fake_files("pass").merge(".server_mode" => "never_ready")) do
+      executor = make_executor(timeout: 10, start_timeout: 60)
+      interrupter = interrupt_once { File.exist?(".server_pid") }
+
+      assert_raises(Interrupt) { executor.start }
+
+      assert group_gone?(File.read(".server_pid").to_i), "the interrupted server outlived its start"
+      assert_empty children.pids
+    ensure
+      interrupter&.join
+    end
+  end
+
+  private
+
+  def make_executor(timeout:, start_timeout: 5)
+    fields = FakeProfile.fields(server: true, timeout:)
+    fields["server"] = fields["server"].merge("start_timeout" => start_timeout)
+    profile = BreakCheck::Profiles.build("fake", fields, partition: nil)
+    executor = BreakCheck::ServerExecutor.new(profile:, root: Dir.pwd, children:)
+    (@executors ||= []) << executor
+    executor
+  end
+
+  # Raises Interrupt in this thread once the block is true.
+  def interrupt_once(&ready)
+    runner = Thread.current
+    Thread.new do
+      wait_for(&ready)
+      runner.raise(Interrupt)
+    end
+  end
+
+  # An exited child is a zombie until it is reaped: kill(0) can't tell.
+  def exited?(pid) = IO.popen(["ps", "-o", "stat=", "-p", pid.to_s], &:read).start_with?("Z")
+end

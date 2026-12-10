@@ -33,6 +33,15 @@ module ExecutorContract
     end
   end
 
+  def test_contract_output_that_is_not_utf_8_is_scrubbed
+    with_repo(fake_files("bad_bytes")) do
+      run = make_executor(timeout: 10).start.run(["test/a_test.exs"], changed: [])
+
+      assert_predicate run.output, :valid_encoding?
+      assert_includes run.output, "1) test big (ATest)"
+    end
+  end
+
   def test_contract_a_run_past_the_timeout_is_timed_out_and_its_group_gone
     with_repo(fake_files("hang")) do
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)

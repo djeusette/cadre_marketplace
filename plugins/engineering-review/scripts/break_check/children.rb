@@ -29,6 +29,15 @@ module BreakCheck
       remove(pid)
     end
 
+    # KILLs the group `pid` leads now, with no grace, and reaps it: the
+    # leader's status, or nil when it was reaped already.
+    def kill(pid)
+      signal_group("KILL", pid)
+      status = reap(pid)
+      remove(pid)
+      status
+    end
+
     # Stops and reaps every tracked group.
     def stop_all
       return if @pids.empty?
@@ -57,7 +66,7 @@ module BreakCheck
     end
 
     def reap(pid)
-      Process.wait(pid)
+      Process.wait2(pid).last
     rescue Errno::ECHILD
       nil
     end
