@@ -221,9 +221,9 @@ class SkillTest < Minitest::Test
   def sign_in = section(skill, "## Sign in")
 
   def test_it_signs_in_to_an_organization_and_never_asks_for_a_url
-    ["run the command the line names, with `--org <slug>` when the session has an organization",
+    ["`Your login to <url> no longer works. Run cadre login.`: run the command the line names:",
      "Run `cadre login --org <slug>` only when the person, a launch prompt or a `cadre` line names the organization; never pick one yourself, and never ask for a URL.",
-     "pick the organization when the page asks for one"].each { |text| assert_includes sign_in, text }
+     "pick the organization if the page asks"].each { |text| assert_includes sign_in, text }
     ["Ask the person for their Cadre URL", "The URL comes from the person alone", "--url"].each { |text| refute_includes everything, text }
     refute_match(/colette-cadre\.fly\.dev|CADRE_URL/, everything)
   end
@@ -245,19 +245,24 @@ class SkillTest < Minitest::Test
   end
 
   def test_it_asks_which_organization_when_the_cli_cant_tell
-    ["A line ending `Add --org <slug> to say which organization.`", "run `cadre orgs --json`", "ask the person which of its `logins` this work is for",
-     "pass `--org <slug>` with that `organization` to every `cadre` command for the rest of the session"].each { |text| assert_includes sign_in, text }
+    ["A line ending `Add --org <slug> to say which organization.`", "run `cadre orgs --json` and ask the person which of its `logins` to use: that `organization` becomes the session's organization.",
+     "that `organization` becomes the session's organization. Then start this section again."].each { |text| assert_includes sign_in, text }
     assert_includes router, %q{When a `cadre` command prints a line "Sign in" names, answer it as "Sign in" says, then run that command again.}
   end
 
   def test_an_old_login_cadre_cant_update_is_logged_out
-    ["A line followed by `Run cadre logout to remove it.`", "Tell the person the first line, run `cadre logout`, then start this section again."].each { |text| assert_includes sign_in, text }
+    ["A line followed by `Run cadre logout to remove it.`", "tell the person the first line.",
+     "After `Could not reach <url> to update your login: …`, ask them whether to try again or to drop the login, whose key stays valid on the server; otherwise drop it.",
+     "To drop it, run `cadre logout` without `--org`, which refuses it.", "Then start this section again."].each { |text| assert_includes sign_in, text }
   end
 
   def test_a_launch_prompts_organization_is_passed_as_org
     before_you_start = section(skill, "## Before you start")
-    ["`Cadre organization: <slug>.`", "right after a launch prompt's first sentence", "or the one the person names",
-     "Pass `--org <slug>` with it to every `cadre` command for the rest of the session"].each { |text| assert_includes before_you_start, text }
+    assert_equal 1, skill.scan("for the rest of the session").size
+    assert_equal 1, sign_in.scan("--org <slug>` once the session has an organization").size
+    refute_includes sign_in, "when the session has an organization"
+    ["`Cadre organization: <slug>.`", "a launch prompt's `Cadre organization: <slug>.` line names", "or the one the person names",
+     "Pass `--org <slug>` to every `cadre` command for the rest of the session"].each { |text| assert_includes before_you_start, text }
     pointer = %q{`Cadre organization: <slug>.` line sets the session's organization, as "Before you start" in [SKILL.md](SKILL.md) says.}
     { "milestone.md" => section(milestone, "## Start a milestone"), "deploy.md" => section(deploy, "## Open Deploy in the right folder"),
       "project.md" => section(project, "## Create a project") }.each { |name, text| assert_includes text, pointer, name }
