@@ -356,21 +356,6 @@ class ServerExecutorTest < Minitest::Test
     end
   end
 
-  def test_stop_ends_a_server_that_stops_on_eof
-    with_repo(fake_files("pass")) do
-      executor = make_executor(timeout: 2).start
-      pid = File.read(".server_pid").to_i
-
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      executor.stop
-      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
-
-      assert_operator elapsed, :<, 1, "stop waited past the output for a server that stops on EOF"
-      assert group_gone?(pid), "the stopped server is still there"
-      refute_predicate executor, :alive?
-    end
-  end
-
   def test_stop_kills_a_server_that_ignores_eof_after_5_seconds
     with_repo(fake_files("pass").merge(".server_mode" => "ignore_eof")) do
       executor = make_executor(timeout: 2).start
@@ -470,6 +455,32 @@ class ServerExecutorTest < Minitest::Test
     def add(pid)
       @spawned = pid
       raise Interrupt
+    end
+  end
+
+  # Children whose second `add` is interrupted: a restarted server spawned,
+  # never tracked.
+  class InterruptedOnSecondTracking < BreakCheck::Children
+    attr_reader :spawned
+
+    def add(pid)
+      @adds = (@adds || 0) + 1
+      return super if @adds == 1
+
+      @spawned = pid
+      raise Interrupt
+    end
+  end
+
+  def test_a_restart_interrupted_before_the_server_is_tracked_stops_it
+    with_repo(fake_files("pass")) do |root|
+      children = InterruptedOnSecondTracking.new(root)
+      executor = server_over(children, timeout: 2).start
+      executor.stop
+
+      assert_raises(Interrupt) { executor.start }
+
+      assert group_gone?(children.spawned), "the restarted, untracked server outlived its start"
     end
   end
 

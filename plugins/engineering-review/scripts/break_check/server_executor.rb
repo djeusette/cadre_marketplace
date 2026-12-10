@@ -88,6 +88,7 @@ module BreakCheck
       env, program, *args = @profile.server.command.call
       server_stdin, @stdin = IO.pipe
       @output, server_output = IO.pipe(Encoding::UTF_8)
+      @tracked = false
       # [program, program]: a command of one string never runs through the shell.
       @pid = Process.spawn(env, [program, program], *args, in: server_stdin, out: server_output, err: server_output, pgroup: true, chdir: @root)
       @children.add(@pid)
