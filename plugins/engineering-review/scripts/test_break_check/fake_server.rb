@@ -22,6 +22,10 @@ when "infra"
   sleep
 when "exit" then exit 3
 when "crash" then Process.kill("KILL", Process.pid)
+# Ready, then never reads a request.
+when "deaf"
+  puts "@@break-check ready"
+  sleep
 end
 
 # EOF stops the server, even mid-request, unless it ignores EOF.
@@ -35,6 +39,10 @@ end
 
 puts(start == "ready_crlf" ? "@@break-check ready\r" : "@@break-check ready")
 exit 0 if start == "exit_after_ready"
+if start == "crash_after_ready"
+  puts "** (EXIT) the server crashed"
+  exit 5
+end
 
 def done(id, status) = puts("@@break-check done #{id} #{status}")
 

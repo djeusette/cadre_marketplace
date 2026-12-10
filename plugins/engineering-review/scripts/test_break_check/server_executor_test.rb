@@ -247,6 +247,35 @@ class ServerExecutorTest < Minitest::Test
     end
   end
 
+  # What a server printed before it died is kept, a crash message included.
+  def test_a_server_gone_after_ready_keeps_what_it_printed
+    with_repo(fake_files("pass").merge(".server_mode" => "crash_after_ready")) do
+      executor = make_executor(timeout: 3).start
+      wait_for { exited?(File.read(".server_pid").to_i) }
+
+      run = executor.run(["test/a_test.exs"], changed: [])
+
+      assert_equal :died, run.status
+      assert_includes run.output, "** (EXIT) the server crashed\n"
+    end
+  end
+
+  # More than a pipe holds, to a server that reads nothing: the write is
+  # bounded by the request's own timeout.
+  def test_a_request_a_server_never_reads_times_out
+    with_repo(fake_files("pass").merge(".server_mode" => "deaf")) do
+      executor = make_executor(timeout: 1).start
+      tests = ["test/a_test.exs", *Array.new(2_000) { "test/#{"x" * 100}_#{_1}_test.exs" }]
+
+      request = Thread.new { executor.run(tests, changed: []) }
+
+      assert request.join(10), "the request's write blocked past its timeout"
+      assert_equal :timed_out, request.value.status
+      assert group_gone?(File.read(".server_pid").to_i), "the deaf server's group is still there"
+      assert_empty children.pids
+    end
+  end
+
   def test_stop_ends_a_server_that_stops_on_eof
     with_repo(fake_files("pass")) do
       executor = make_executor(timeout: 3).start
@@ -308,9 +337,76 @@ class ServerExecutorTest < Minitest::Test
     end
   end
 
+  # Children that raise Interrupt once, right after they reaped a group: the
+  # moment an executor must already have forgotten its pid.
+  class InterruptedAfterReap < BreakCheck::Children
+    attr_reader :signalled
+
+    def kill(pid) = interrupt_after(:kill, pid) { super }
+
+    def stop(pid) = interrupt_after(:stop, pid) { super }
+
+    private
+
+    def interrupt_after(how, pid)
+      (@signalled ||= []) << [how, pid]
+      result = yield
+      return result if @interrupted
+
+      @interrupted = true
+      raise Interrupt
+    end
+  end
+
+  def test_an_interrupt_after_a_death_signals_the_reaped_server_no_more
+    with_repo(fake_files("die")) do |root|
+      children = InterruptedAfterReap.new(root)
+      executor = server_over(children, timeout: 3).start
+
+      assert_raises(Interrupt) { executor.run(["test/a_test.exs"], changed: ["lib/a.ex"]) }
+
+      assert_equal [[:kill, File.read(".server_pid").to_i]], children.signalled
+    end
+  end
+
+  def test_an_interrupt_after_a_timeout_signals_the_reaped_server_no_more
+    with_repo(fake_files("hang")) do |root|
+      children = InterruptedAfterReap.new(root)
+      executor = server_over(children, timeout: 1).start
+
+      assert_raises(Interrupt) { executor.run(["test/a_test.exs"], changed: ["lib/a.ex"]) }
+
+      assert_equal [[:stop, File.read(".server_pid").to_i]], children.signalled
+    end
+  end
+
+  def test_an_interrupt_after_an_exit_before_ready_signals_the_reaped_server_no_more
+    with_repo(fake_files("pass").merge(".server_mode" => "exit")) do |root|
+      children = InterruptedAfterReap.new(root)
+
+      assert_raises(Interrupt) { server_over(children, timeout: 3).start }
+
+      assert_equal [[:kill, File.read(".server_pid").to_i]], children.signalled
+    end
+  end
+
+  def test_an_interrupt_after_a_stop_signals_the_reaped_server_no_more
+    with_repo(fake_files("pass")) do |root|
+      children = InterruptedAfterReap.new(root)
+      executor = server_over(children, timeout: 3).start
+
+      assert_raises(Interrupt) { executor.stop }
+
+      assert_equal [[:kill, File.read(".server_pid").to_i]], children.signalled
+    end
+  end
+
   private
 
-  def make_executor(timeout:, start_timeout: 5)
+  def make_executor(timeout:, start_timeout: 5) = server_over(children, timeout:, start_timeout:)
+
+  # A server executor over the fake server, tracking its group in `children`.
+  def server_over(children, timeout:, start_timeout: 5)
     fields = FakeProfile.fields(server: true, timeout:)
     fields["server"] = fields["server"].merge("start_timeout" => start_timeout)
     profile = BreakCheck::Profiles.build("fake", fields, partition: nil)

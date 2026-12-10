@@ -36,24 +36,29 @@ module BreakCheck
       end
     end
 
+    # The timeout runs from before the request is written.
     def run(tests, changed:)
       guarded do
         id = SecureRandom.hex(8)
-        @stdin.write("#{JSON.generate({"id" => id, "tests" => tests, "changed" => changed})}\n")
-        answer(id)
+        deadline = clock + @profile.timeout
+        next timed_out("") unless send_request("#{JSON.generate({"id" => id, "tests" => tests, "changed" => changed})}\n", deadline)
+
+        answer(id, deadline)
       rescue Errno::EPIPE, IOError
         died("")
       end
     end
 
     # Closes the server's stdin, its signal to end; its group is killed once
-    # its output ends, or STOP_GRACE seconds later.
+    # its output ends, or STOP_GRACE seconds later. The wait is on the output,
+    # not the leader: a wait that reaps the leader frees its pid, and the group
+    # KILL after it could reach a process that reused it.
     def stop
       guarded do
         if @pid
           @stdin.close
           @reader.join(STOP_GRACE)
-          @children.kill(@pid)
+          @children.kill(take_pid)
         end
         release
       end
@@ -107,14 +112,27 @@ module BreakCheck
       raise NotStarted, "not ready after #{@profile.server.start_timeout}s" unless @lines.closed?
 
       # The output ended: the server exited, or closed it and is killed now.
-      status = @children.kill(@pid)
+      status = @children.kill(take_pid)
       release
       raise NotStarted, "exited with #{exit_reason(status)}"
     end
 
+    # Writes without blocking past the deadline, so a server that stops
+    # reading its stdin can't hold a request forever. False at the deadline.
+    def send_request(request, deadline)
+      until request.empty?
+        written = @stdin.write_nonblock(request, exception: false)
+        if written == :wait_writable
+          return false unless IO.select(nil, [@stdin], nil, [deadline - clock, 0].max)
+        else
+          request = request.byteslice(written..)
+        end
+      end
+      true
+    end
+
     # Collects the request's output up to its own done line.
-    def answer(id)
-      deadline = clock + @profile.timeout
+    def answer(id, deadline)
       output = +""
       while (line = next_line(deadline))
         done = DONE.match(line.delete_suffix("\n"))
@@ -126,16 +144,27 @@ module BreakCheck
     end
 
     def timed_out(output)
-      @children.stop(@pid)
-      release
-      TestRun.new(output:, status: :timed_out)
+      @children.stop(take_pid)
+      finish(output, :timed_out)
     end
 
     def died(output)
-      @children.kill(@pid) if @pid
-      release
-      TestRun.new(output:, status: :died)
+      @children.kill(take_pid) if @pid
+      finish(output, :died)
     end
+
+    # The run, with what the server printed that was not read yet: a crash
+    # message, say.
+    def finish(output, status)
+      @reader.join(STOP_GRACE)
+      output += @lines.pop until @lines.empty?
+      release
+      TestRun.new(output:, status:)
+    end
+
+    # The pid, forgotten before its group is reaped, so an interrupt after the
+    # reap never signals a pid another process may have taken.
+    def take_pid = @pid.tap { @pid = nil }
 
     def release
       @pid = nil
