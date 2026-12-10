@@ -12,7 +12,7 @@ The bad/good pairs of [reference.md](reference.md), in Dart. When the `flutter-c
 - [F. Comments and docs (EP-F1–F5)](#f-comments-and-docs-ep-f1f5): examples for EP-F1, EP-F4
 - [G. Tests (EP-G1–G6)](#g-tests-ep-g1g6): examples for EP-G4, EP-G5
 - [H. Concurrency, transactions and side effects (EP-H1–H14)](#h-concurrency-transactions-and-side-effects-ep-h1h14): examples for EP-H9, EP-H14
-- [I. Change hygiene (EP-I1–I7)](#i-change-hygiene-ep-i1i7): examples for EP-I1, EP-I6, EP-I7
+- [I. Change hygiene (EP-I1–I8)](#i-change-hygiene-ep-i1i8): examples for EP-I1, EP-I6, EP-I7
 - [J. Code smells (EP-J1–J18)](#j-code-smells-ep-j1j18): examples for EP-J10
 - [K. Data access and performance (EP-K1–K11)](#k-data-access-and-performance-ep-k1k11): examples for EP-K6, EP-K11
 
@@ -221,7 +221,7 @@ analytics.log('checkout_completed', {'plan': (await planRepo.currentPlan()).id})
 analytics.log('checkout_completed', {'plan': order.planId});
 ```
 
-## I. Change hygiene (EP-I1–I7)
+## I. Change hygiene (EP-I1–I8)
 
 ```dart
 // ✗ — the flag has been false since the new onboarding shipped; the branch cannot run

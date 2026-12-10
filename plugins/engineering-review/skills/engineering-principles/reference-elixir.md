@@ -12,7 +12,7 @@ The bad/good pairs of [reference.md](reference.md), in Elixir. `elixir #N` cites
 - [F. Comments and docs (EP-F1–F5)](#f-comments-and-docs-ep-f1f5): examples for EP-F1, EP-F4
 - [G. Tests (EP-G1–G6)](#g-tests-ep-g1g6): examples for EP-G4, EP-G5
 - [H. Concurrency, transactions and side effects (EP-H1–H14)](#h-concurrency-transactions-and-side-effects-ep-h1h14): examples for EP-H2, EP-H5, EP-H10, EP-H14
-- [I. Change hygiene (EP-I1–I7)](#i-change-hygiene-ep-i1i7): examples for EP-I1, EP-I3, EP-I5, EP-I6, EP-I7
+- [I. Change hygiene (EP-I1–I8)](#i-change-hygiene-ep-i1i8): examples for EP-I1, EP-I3, EP-I5, EP-I6, EP-I7, EP-I8
 - [J. Code smells (EP-J1–J18)](#j-code-smells-ep-j1j18): examples for EP-J5
 - [K. Data access and performance (EP-K1–K11)](#k-data-access-and-performance-ep-k1k11): examples for EP-K6, EP-K7, EP-K9, EP-K11
 
@@ -301,7 +301,7 @@ def handle_event(%{aggregate: %{"activity_id" => activity_id, "user_id" => user_
   do: Communities.confirm_attendance(activity_id, user_id)
 ```
 
-## I. Change hygiene (EP-I1–I7)
+## I. Change hygiene (EP-I1–I8)
 
 ```elixir
 # ✗ — left behind when the query moved to Wish.Query; it only delegates
@@ -345,7 +345,7 @@ alter table(:wishes), do: add(:name, :string)
 EP-I6: a migration that may have run is final; the schema moves forward.
 
 ```elixir
-# ✗ — priv/repo/migrations/20261001000000_create_live_sessions.exs, already on main, edited in place
+# ✗ — priv/repo/migrations/20261001093412_create_live_sessions.exs, already on main, edited in place
 add :role, :string, null: false, default: "viewer"
 
 # ✓ — a new migration (elixir #63)
@@ -370,6 +370,14 @@ def count_participants(session_id), do: Participation |> Query.with_session_id(s
 # ✓ — the same change updates every reader it found, and the PR description names them
 def count_participants(session_id),
   do: Participation |> Query.with_session_id(session_id) |> Query.with_role("viewer") |> Query.count()
+```
+
+EP-I8: a timestamped file carries the real time it was created, in its tool's format.
+
+```elixir
+# ✗ — priv/repo/migrations/20261208100000_add_invitations.exs, a time typed by hand
+# ✓ — mix ash.codegen add_invitations (or mix ecto.gen.migration add_invitations)
+#     writes priv/repo/migrations/20261210142427_add_invitations.exs
 ```
 
 ## J. Code smells (EP-J1–J18)
