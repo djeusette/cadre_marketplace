@@ -23,9 +23,9 @@ David decided (2026-12-10): the runner is extensively tested, fully optimized an
 
 ## Measurements (increment 1)
 
-Measured on 2026-12-10 with a throwaway harness (plan `2026-12-10-break-check-speed-1-measure.md`), each stack on the break its adoption PR recorded as caught, in a copy of the repo made as a worker would be. Cold and warm ran interleaved in one invocation (one discarded warm-up, then five rounds of cold-broken, warm-broken, cold-restored, warm-restored), and every warm broken run named the same failing tests as the cold one. The machine was at a 1-minute load of 19–37 from other sessions throughout: absolute times are inflated, the comparisons within a row are fair. Ratio is broken cold median ÷ broken warm median; times are medians in seconds.
+Measured on 2026-12-10 with a throwaway harness (plan `2026-12-10-break-check-speed-1-measure.md`), each stack on the break its adoption PR recorded as caught, in a copy of the repo made as a worker would be (the cadre marketplace in its own worktree). Cold and warm ran interleaved in one invocation (one discarded warm-up, then five rounds of cold-broken, warm-broken, cold-restored, warm-restored), and every warm broken run named the same failing tests as the cold one. The machine was at a 1-minute load of 19–37 from other sessions throughout: absolute times are inflated, and the comparisons within a row are fair only in expectation: five rounds, always cold first, don't average out load spikes (see the Minitest and Flutter bullets). Test time is the cold median over broken and restored runs. Ratio is broken cold median ÷ broken warm median; times are medians in seconds.
 
-| Stack | Repo, version | Break | Cold broken | Warm broken | Ratio | Saved per break | Cold restored | Warm restored | Test time (cold) | Warm start | Load |
+| Stack | Repo, version | Break | Cold broken | Warm broken | Ratio | Saved per break | Cold restored | Warm restored | Test time (cold, all runs) | Warm start | Load |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Minitest, tests spawn processes | cadre marketplace | `check_version_bumps.rb` `<=` → `<` | 6.29 | 3.84 | 1.6× | 2.45 | 5.24 | 4.04 | 5.18 | 0.14 | 37 |
 | Minitest, in-process | cadre marketplace | `ledger.rb` `size == 1` → `!= 1` | 0.147 | 0.082 | 1.8× | 0.065 | 0.108 | 0.044 | 0.071 | 0.09 | 22 |
@@ -35,8 +35,9 @@ Measured on 2026-12-10 with a throwaway harness (plan `2026-12-10-break-check-sp
 | `flutter test` | club-mobile | `registration_validation_cubit.dart` `"taken"` → `"token"` | 7.59 | 2.31 | 3.3× | 5.28 | 7.89 | 2.46 | — | ~37 (first) | 27 |
 
 - **Minitest, tests spawn processes.** Its 1.6× is load, not the loop: the same break measured cold alone at load 38 took 3.79 s with 3.70 s inside the tests, so a warm loop can save about 0.1 s. Tests that spawn processes bound any server.
-- **Warm loops.** Minitest and Python: the framework loaded once, a `fork` per request. Vitest: `createVitest`, `globTestSpecifications`, `invalidateFile`, `runTestSpecifications`, run on Node; the same calls worked unchanged on 3.2.7 and 4.1.2. Flutter: `flutter run --machine -d flutter-tester --show-test-device -t <test file>`, then `app.restart` with `fullRestart: true` per request; the tests rerun on each restart and see the changed file.
-- **`bunx vitest run` runs on Node** (Node 24.18; `process.versions.bun` undefined) in both Vitest repos. bunx itself adds 0.05–0.07 s per run (`bunx` against `node node_modules/vitest/vitest.mjs run`).
+- **Warm loops.** Minitest and Python: the framework loaded once, a `fork` per request. Vitest: `createVitest`, `init`, `globTestSpecifications`, `invalidateFile`, `runTestSpecifications`, run on Node; the same calls worked unchanged on 3.2.7 and 4.1.2. Flutter: `flutter run --machine -d flutter-tester --show-test-device -t <test file>`, then `app.restart` with `fullRestart: true` per request; the tests rerun on each restart and see the changed file.
+- **`bunx vitest run` runs on Node** (Node 24.18; `process.versions.bun` undefined) in both Vitest repos. bunx itself adds at most 0.07 s per run, within noise (`bunx` against `node node_modules/vitest/vitest.mjs run`: 0.05–0.07 s on the broken medians, none on the restored ones).
+- **Flutter's cold runs were slower interleaved** (every one 7.0 s or more) than alone: 4.85 s cold-only at load 22, 3.8–4.0 s at a quieter moment, whether from load or from the live `flutter run` beside them. Against the cold-only run the warm loop is 2.1× and saves 2.5 s.
 - **Flutter's cold run**, measured at a quieter moment (3.8–4.0 s): tool start 0.83 s, test compile 1.4–1.5 s (incremental, from the test cache), `flutter_tester` start and tests 1.3–1.5 s. The warm loop keeps the tool and the compiler alive.
 - **Flutter's output differs warm.** Under `flutter run` the failing test's `[E]` line omits its failure count (`+4: name [E]` instead of `+4 -1: name [E]`), so club-mobile's `failing_test` pattern misses the first failure: a Flutter server must print the cold reporter's format. The same tests failed both ways.
 - **club-mobile's checkout** had a stale `.dart_tool` (no `material_ui`): the copy needed `flutter pub get` before `--no-pub` runs worked.
@@ -48,7 +49,7 @@ Measured on 2026-12-10 with a throwaway harness (plan `2026-12-10-break-check-sp
 | cadre (`_build` owned) | 7,034 | 4.1–4.9 s | 0.08 s | 0.16 s |
 | colette-app | 171,033 | 41–90 s | 8.5 s | 24.5 s |
 
-colette-app's sync walks both sides of 171k files, mostly `node_modules`: 24.5 s per worker per run would eat `--jobs`' gain on a breaks file of a few dozen breaks. Increment 6 must not walk dependency folders on every run (an input to its plan, below in Workers).
+colette-app's sync walks both sides of 171k files, mostly `node_modules`: 24.5 s per worker per run would eat `--jobs`' gain on a breaks file of fewer than about 23 breaks cold (24.5 ÷ 1.07; about 31 at `--jobs 4`), and of fewer than about 64 to 85 breaks once the Vitest server ships (24.5 ÷ 0.383). Increment 6 must not walk dependency folders on every run (an input to its plan, below in Workers).
 
 ## End goal
 
@@ -58,7 +59,7 @@ Every team repo runs its breaks as fast as its stack allows: in parallel workers
 
 - A generic `server` field in a profile: the runner starts the server once, sends it one request per test run, and reads its output with the profile's existing patterns.
 - `--jobs N`: breaks run side by side in workers, each with its own partition and, when the profile has one, its own server.
-- `engineering-review` ships servers for ExUnit and Vitest, and for each other team stack whose measurement gains 1.5× or more per break.
+- `engineering-review` ships servers for ExUnit and Vitest, and for each other team stack that earned one under Other stacks (Flutter).
 - A protocol test kit any server must pass, and a guide to writing a server, so the runner stays language-agnostic in practice, not only in principle.
 - Extensive tests: every branch of the runner and of each server broken and caught through the runner itself; fixture tests at each version the team uses; end-to-end runs in CI comparing server, workers and cold.
 - A repo turns each speedup on in its `.break-check.json`, nothing else.
@@ -81,7 +82,7 @@ Every team repo runs its breaks as fast as its stack allows: in parallel workers
 
 ## Constraints
 
-- The runner stays Ruby 3.2+, standard library only; threads for workers. The servers are written in their own language: an `.exs` script for ExUnit, an `.mjs` script for Vitest, and so on.
+- The runner stays Ruby 3.2+, standard library only; threads for workers. The servers are written in their own language: an `.exs` script for ExUnit, an `.mjs` script for Vitest, or a driver of the stack's own tool (Flutter's, over `flutter run --machine`), and so on.
 - **The plugin's path differs per machine**, and `.break-check.json` is committed: a profile can't name a server script by its absolute path.
 - **No cold run on a partition while that partition's server is alive.** cadre's `test/support/test_database.ex` holds a session advisory lock on the partition's database for the server's whole life, so a cold `mix test` there prints the `refusal` line. A cold run also writes the broken beams into `_build`, which the ExUnit server restores modules from.
 - **Partitions are shared by every worktree of a repo**: cadre, colette-api and kinfield name their test database by `{partition}`, and only cadre prints a `refusal` when another run holds it. The runner today checks nothing itself. A profile that shares nothing between runs (a Vitest suite with no database) can run in parallel without one.
@@ -91,7 +92,7 @@ Every team repo runs its breaks as fast as its stack allows: in parallel workers
 - **colette-api compiles with `--warnings-as-errors`**, and its profile's `compile_error` reads "Compilation failed due to warnings": a break that leaves an unused variable doesn't compile there.
 - **Vitest 3.2 and 4.1** are both in use (colette-app 3.2.7, admin-app 3.2.4, rooms-app 4.1.2; rooms-app's config sets the `verbose` reporter). A script outside the repo resolves `import "vitest/node"` from its own folder, not the repo's.
 - **A worker's first run rebuilds**: an Elixir project at a new path recompiles everything once (290 files on cadre). Workers are kept between runs, so this is paid once per worktree.
-- **Disk and sync time.** APFS and Btrfs/XFS clone copy-on-write; elsewhere, Ubuntu CI runners included, a worker is a full copy. colette-app's tree is 171k files, walked at every sync.
+- **Disk and sync time.** APFS and Btrfs/XFS clone copy-on-write; elsewhere, Ubuntu CI runners included, a worker is a full copy. colette-app's tree is 171k files: walking it on both sides cost 24.5 s per sync (Measurements).
 - Every merge to the cadre marketplace's `main` is a release, and bumps `engineering-review`'s version.
 - One break-check command at a time per worktree, as today.
 
@@ -159,7 +160,7 @@ The runner hands a request's output, without the `done` line, and its status to 
 - **What a worker holds.** Every file of the tree except `.git`, `.breaks/`, the git worktrees nested in it (as `git worktree list` reports them) and the `worker_owned` paths after the worker is made.
 - **Made once.** As a copy-on-write clone where the filesystem has one (`cp -c` on macOS, `cp --reflink=auto` on Linux) and a plain copy elsewhere, under a temporary name renamed into place when complete; kept between runs.
 - **Synced before each run.** Each worker is made to match the tree, from a record of both sides' sizes and modification times. A file synced is written as a new file, so a build tool sees it as newer than what it built from, even when it puts back older text: copying with the old modification time hid a change from mix in the prototype, which then ran a stale broken module.
-- **Sync must be cheap on big trees.** Walking colette-app's 171k files on both sides took 24.5 s per worker (Measurements): increment 6's plan chooses how to skip dependency folders on every run, for example treating them like `worker_owned` and copying them again only when the repo's lockfile changes, or asking git for the changed and untracked files instead of walking *(left to increment 6's plan, measured again there)*.
+- **Sync must be cheap on big trees.** Walking colette-app's 171k files on both sides took 24.5 s per worker (Measurements): increment 6's plan chooses how to skip dependency folders on every run, for example treating them like `worker_owned` and copying them again only when the repo's lockfile changes (so that no worker's files differ from the tree's, an anti-goal), or asking git for the changed and untracked files instead of walking *(left to increment 6's plan, measured again there)*.
 - **A killed run's break is always undone.** Before each swap, the runner writes the path to `<worker>.breaking`, and removes it after the restore; a sync always rewrites every path listed there, whatever the sizes and times say *(Fable's call, taken: a same-size swap such as `==` → `!=` can keep a coarse modification time)*.
 - **Symlinks.** A symlink whose absolute target lies inside the tree is re-rooted onto the worker, at make and at sync. A relative symlink that leaves the tree is refused (exit 2), naming it.
 - **Isolation.** A worker's processes get `GIT_CEILING_DIRECTORIES` set to the worker's parent, so git in a test never resolves to a repository above it.
@@ -243,17 +244,17 @@ Two interfaces cross: **where** a break happens (a worker) and **how** a test ru
 `plugins/engineering-review/scripts/break_server/vitest.mjs`, started with `node` *(my call: Vitest's bin has a node shebang, so `bunx vitest run` runs on Node already; increment 1 checks that)*.
 
 - Loads `vitest/node` from the tree it serves (`createRequire` on its root), so the repo's own Vitest version runs. A version outside the range its tests cover (3.2 and 4.1 today) makes it exit before ready, naming the version, so the runner falls back to cold.
-- Uses only the API both 3.2.7 and 4.1.2 declare: `createVitest` in run mode with the repo's config and its own reporters (rooms-app's `verbose` included, as a cold run prints them), `globTestSpecifications` to turn the request's files into specifications, `invalidateFile` on every file the previous request and this one name in `changed`, and `runTestSpecifications`. The status comes from this request's result only: its `testModules` and `unhandledErrors`.
+- Uses only the API both 3.2.7 and 4.1.2 declare: `createVitest` in run mode with the repo's config and its own reporters (rooms-app's `verbose` included, as a cold run prints them), then `init`, `globTestSpecifications` to turn the request's files into specifications, `invalidateFile` on every file the previous request and this one name in `changed`, and `runTestSpecifications`. The status comes from this request's result only: its `testModules` and `unhandledErrors`.
 - A config with `isolate: false` is not supported: the server prints why and exits before ready, so the runner falls back to cold. colette-app's and rooms-app's configs keep the default isolation.
 
 ### Other stacks
 
-Increment 1 measures every stack the team runs, cold and with a throwaway warm loop where one exists: Vitest (colette-app, rooms-app), `flutter test` (club-mobile), Python `unittest` and Minitest (the cadre marketplace); ExUnit is measured already. Each stack other than ExUnit and Vitest that gains 1.5× or more per break gets its own server, its design added to this spec before its increment is planned *(my call: a server costs a script, a fixture and its tests per stack; below 1.5× `--jobs` alone is the better buy)*. The Vitest server is David's decision and is built whatever the numbers; if they come in below 1.5×, they go to David before increment 5 is planned. Every stack gets `--jobs`.
+Increment 1 measures every stack the team runs, cold and with a throwaway warm loop where one exists: Vitest (colette-app, rooms-app), `flutter test` (club-mobile), Python `unittest` and Minitest (the cadre marketplace); ExUnit is measured already. Each stack other than ExUnit and Vitest that gains 1.5× or more **and saves 0.3 s or more** per break gets its own server; 1.5× or more with less saved goes to David. A stack that earns one gets its design added to this spec before its increment is planned *(my call: a server costs a script, a fixture and its tests per stack; below 1.5× `--jobs` alone is the better buy)*. The Vitest server is David's decision and is built whatever the numbers; if they come in below 1.5×, they go to David before increment 5 is planned. Every stack gets `--jobs`.
 
 Applied to the Measurements, with a stack needing 1.5× **and** 0.3 s saved per break:
 
 - **Vitest: built** (increments 4 and 5). 2.8× and 0.69 s on 3.2.7, 2.0× and 0.39 s on 4.1.2: above both bars, nothing goes to David.
-- **Flutter: gets a server** (increment 8). 3.3× and 5.3 s saved per break, the largest of any stack. Its design, added before increment 8 is planned, starts from the warm loop measured here and must settle: printing the cold reporter's `[E]` format; `flutter run -t` taking one target, so a request with several test files needs a generated entry file or one app per file; the first start (about 37 s), paid once per worker.
+- **Flutter: gets a server** (increment 8). 3.3× and 5.3 s saved per break as measured; against the cold-only run (4.85 s), 2.1× and 2.5 s. Above both bars either way. Its design, added before increment 8 is planned, starts from the warm loop measured here and must settle: widget tests (146 of club-mobile's 236 test files use `testWidgets`) giving cold's verdicts under `flutter run`, since the loop was proven on one cubit test only; printing the cold reporter's `[E]` format; `flutter run -t` taking one target, so a request with several test files needs a generated entry file or one app per file; the first start (about 37 s), paid once per worker; a later start's cost, unmeasured (37 s is one observation), and the breaks-file size below which the server loses to cold runs.
 - **Python `unittest`: no server.** 1.2× and 0.05 s.
 - **Minitest: no server, for David to confirm.** In-process tests gain 1.8× but save 0.065 s; tests that spawn processes save about 0.1 s once load is set aside. By the rule's letter, 1.5× with under 0.3 s saved goes to David.
 
@@ -369,6 +370,6 @@ Extensive means each of these, all in CI, one job per stack:
 
 ### Increment 8 and after — A server per other stack that earned one
 
-- **Delivers:** for each stack increment 1 found at 1.5× or more: its design added to this spec, then its server, fixtures, kit run and end-to-end fixture, then its repos' profiles.
+- **Delivers:** for each stack that earned a server under Other stacks (Flutter): its design added to this spec, then its server, fixtures, kit run and end-to-end fixture, then its repos' profiles.
 - **Deployable alone:** each server ships unused until a profile names it.
 - [ ] PR per stack
