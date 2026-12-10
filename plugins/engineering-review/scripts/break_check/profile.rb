@@ -124,8 +124,7 @@ module BreakCheck
       refuse(name, "#{label} must map names to strings") unless env.is_a?(Hash) && env.values.all?(String)
     end
 
-    def self.strings?(value)
- = value.is_a?(Array) && value.all?(String)
+    def self.strings?(value) = value.is_a?(Array) && value.all?(String)
 
     # The partition is checked when a test runs, so commands that run none
     # (--uncovered, a replay with nothing stale) need no --partition. The
