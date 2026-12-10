@@ -51,6 +51,19 @@ class RunTest < Minitest::Test
     end
   end
 
+def test_outcomes_come_back_in_the_breaks_order_with_proven_ones_in_place_and_printed_first
+  with_repo(FILES.merge("lib/b.ex" => "mode=pass\n")) do
+    run_breaks([mode_break("fail")])
+
+    out = StringIO.new
+    outcomes = run_breaks([mode_break("garbage", file: "lib/b.ex"), mode_break("fail")], out:)
+
+    assert_equal [:inconclusive, :caught], outcomes.map(&:result)
+    assert_equal ["proven  mode fail  (fresh in the ledger)", "inconclusive  mode garbage"],
+      out.string.lines.first(2).map { _1.sub(/  \(failed.*/, "").chomp }
+  end
+end
+
   def test_a_new_swap_on_a_proven_from_runs
     with_repo(FILES) do
       run_breaks([mode_break("fail")])

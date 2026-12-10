@@ -2,6 +2,7 @@
 # from the repo's lib/*.ex files and acts on the first word that isn't
 # `pass`, printing ExUnit-shaped output.
 File.write(".invoked", "yes")
+File.write(".runs", "x\n", mode: "a")
 
 # A test that fails when run alone but passes beside another: order-dependent.
 if ARGV == ["test/b_test.exs"] && File.read("lib/b.ex").include?("alone_fails")
