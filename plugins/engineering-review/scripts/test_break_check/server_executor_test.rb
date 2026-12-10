@@ -260,6 +260,16 @@ class ServerExecutorTest < Minitest::Test
     end
   end
 
+  def test_a_request_bigger_than_a_pipe_is_answered
+    with_repo(fake_files("pass")) do
+      tests = ["test/a_test.exs", *Array.new(2_000) { "test/#{"x" * 100}_#{_1}_test.exs" }]
+
+      run = make_executor(timeout: 3).start.run(tests, changed: [])
+
+      assert_equal :passed, run.status
+    end
+  end
+
   # More than a pipe holds, to a server that reads nothing: the write is
   # bounded by the request's own timeout.
   def test_a_request_a_server_never_reads_times_out

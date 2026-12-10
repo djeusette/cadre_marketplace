@@ -41,8 +41,7 @@ module BreakCheck
       guarded do
         id = SecureRandom.hex(8)
         deadline = clock + @profile.timeout
-        next timed_out("") unless send_request("#{JSON.generate({"id" => id, "tests" => tests, "changed" => changed})}\n", deadline)
-
+        send_request("#{JSON.generate({"id" => id, "tests" => tests, "changed" => changed})}\n", deadline)
         answer(id, deadline)
       rescue Errno::EPIPE, IOError
         died("")
@@ -118,17 +117,17 @@ module BreakCheck
     end
 
     # Writes without blocking past the deadline, so a server that stops
-    # reading its stdin can't hold a request forever. False at the deadline.
+    # reading its stdin can't hold a request forever: at the deadline it
+    # gives up, and the answer it waits for times out.
     def send_request(request, deadline)
       until request.empty?
         written = @stdin.write_nonblock(request, exception: false)
         if written == :wait_writable
-          return false unless IO.select(nil, [@stdin], nil, [deadline - clock, 0].max)
+          return unless IO.select(nil, [@stdin], nil, [deadline - clock, 0].max)
         else
           request = request.byteslice(written..)
         end
       end
-      true
     end
 
     # Collects the request's output up to its own done line.
