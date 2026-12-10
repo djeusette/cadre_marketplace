@@ -168,27 +168,27 @@ class RunTest < Minitest::Test
     end
   end
 
-# The backstop: a group an executor left is stopped before the lock goes.
-def test_a_group_left_tracked_is_stopped_before_the_run_ends
-  with_repo(FILES) do
-    children = BreakCheck::Children.new(Dir.pwd)
-    run = BreakCheck::Run.new(profile: FakeProfile.call(timeout: 10), out: StringIO.new, children:)
-    pid = Process.spawn("sleep", "60", pgroup: true)
-    children.add(pid)
+  # The backstop: a group an executor left is stopped before the lock goes.
+  def test_a_group_left_tracked_is_stopped_before_the_run_ends
+    with_repo(FILES) do
+      children = BreakCheck::Children.new(Dir.pwd)
+      run = BreakCheck::Run.new(profile: FakeProfile.call(timeout: 10), out: StringIO.new, children:)
+      pid = Process.spawn("sleep", "60", pgroup: true)
+      children.add(pid)
 
-    run.call([mode_break("fail")])
+      run.call([mode_break("fail")])
 
-    assert group_gone?(pid), "the group left tracked outlived the run"
-    assert_empty children.pids
-  ensure
-    begin
-      Process.kill("-KILL", pid) if pid
-      Process.wait(pid) if pid
-    rescue Errno::ESRCH, Errno::EPERM, Errno::ECHILD
-      nil
+      assert group_gone?(pid), "the group left tracked outlived the run"
+      assert_empty children.pids
+    ensure
+      begin
+        Process.kill("-KILL", pid) if pid
+        Process.wait(pid) if pid
+      rescue Errno::ESRCH, Errno::EPERM, Errno::ECHILD
+        nil
+      end
     end
   end
-end
 
   def test_a_running_test_run_is_tracked_for_a_killed_run_to_name
     with_repo(FILES) do
