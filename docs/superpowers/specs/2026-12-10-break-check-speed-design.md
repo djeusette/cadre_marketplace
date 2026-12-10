@@ -310,7 +310,7 @@ Extensive means each of these, all in CI, one job per stack:
 - **Deployable alone:** a spec change only.
 - **Consumers:** none.
 - **Code files:** 0.
-- [ ] PR
+- [x] PR #52
 
 ### Increment 2a — Server mode in the runner, and the kit (cadre marketplace)
 
