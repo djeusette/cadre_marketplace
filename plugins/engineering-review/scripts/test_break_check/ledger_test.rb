@@ -23,6 +23,16 @@ class LedgerTest < Minitest::Test
     end
   end
 
+  def test_record_writes_the_hashes_it_is_given
+    with_repo(FILES) do |root|
+      ledger = BreakCheck::Ledger.new(root)
+      ledger.record(brk, line: 1, tests_failed: ["t"], profile: "exunit", hashes: {"lib/a.ex" => "given"})
+
+      ledger.entries => [entry]
+      assert_equal({"lib/a.ex" => "given"}, entry["hashes"])
+    end
+  end
+
   def test_record_replaces_the_proof_of_the_same_swap
     with_repo(FILES) do |root|
       ledger = BreakCheck::Ledger.new(root)

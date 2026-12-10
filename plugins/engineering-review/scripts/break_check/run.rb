@@ -3,6 +3,7 @@ require_relative "children"
 require_relative "cold_executor"
 require_relative "ledger"
 require_relative "profile"
+require_relative "tree_worker"
 require_relative "workspace"
 
 module BreakCheck
@@ -24,7 +25,8 @@ module BreakCheck
       @workspace = Workspace.new(@root, out:)
       @ledger = Ledger.new(@root)
       @children = Children.new(@root)
-      @executor = ColdExecutor.new(profile:, root: @root, children: @children).start
+      executor = ColdExecutor.new(profile:, root: @root, children: @children).start
+      @worker = TreeWorker.new(root: @root, executor:, workspace: @workspace)
     end
 
     def call(breaks)
@@ -53,7 +55,7 @@ module BreakCheck
     end
 
     def baseline(tests)
-      run = @executor.run(tests, changed: [])
+      run = @worker.run(tests, changed: [])
       return if run.passed?
 
       names = names(run.output)
@@ -64,17 +66,23 @@ module BreakCheck
     def run_break(brk)
       line = Breaks.occurrences(BreakCheck.read(File.join(@root, brk.file)), brk.from).first
       outcome = nil
-      @workspace.swap(brk) do
+      @worker.swap(brk) do
         outcome = attempt(brk)
         outcome = attempt(brk) if outcome == :infrastructure
         outcome = Outcome.new(brk:, result: :inconclusive, tests_failed: [], reason: "infrastructure failed twice") if outcome == :infrastructure
       end
-      @ledger.record(brk, line:, tests_failed: outcome.tests_failed, profile: @profile.name) if outcome.result == :caught
+      record(brk, line:, outcome:) if outcome.result == :caught
       print_outcome(outcome)
       outcome
     end
 
-    def attempt(brk) = classify(brk, @executor.run(brk.tests, changed: []))
+    # The hashes are of the files after the restore.
+    def record(brk, line:, outcome:)
+      @ledger.record(brk, line:, tests_failed: outcome.tests_failed, profile: @profile.name,
+        hashes: @worker.hashes([brk.file, *brk.tests]))
+    end
+
+    def attempt(brk) = classify(brk, @worker.run(brk.tests, changed: []))
 
     def classify(brk, run)
       output = run.output
