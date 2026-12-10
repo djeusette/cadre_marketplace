@@ -77,15 +77,20 @@ class ChildrenTest < Minitest::Test
     end
   end
 
-  def test_stop_all_passes_over_a_group_already_reaped
+  # A pid that leads no group (ESRCH) and is not this process's child
+  # (ECHILD), the way a pid already reaped answers. It is alive and the
+  # test's own, so no reused pid is ever signalled.
+  def test_stop_all_passes_over_a_pid_it_cannot_signal_or_reap
     with_repo do |root|
       children = BreakCheck::Children.new(root)
-      group = Process.spawn("true", pgroup: true)
-      Process.wait(group)
-      children.add(group)
+      leader = spawn_ruby(%q(File.write("grandchild", spawn("sleep", "30").to_s)))
+      grandchild = File.read("grandchild").to_i
+      children.add(grandchild)
 
       assert_nil children.stop_all
       assert_empty children.pids
+    ensure
+      kill_group(leader) if leader
     end
   end
 

@@ -199,7 +199,7 @@ class WorkspaceTest < Minitest::Test
   def test_lock_names_only_the_lines_that_are_a_pid
     with_repo(FILES) do |root|
       pid = Process.spawn("sleep", "30", pgroup: true)
-      write("#{root}/.breaks/child", "garbage\n0\n-#{pid}\n#{pid}\n")
+      write("#{root}/.breaks/child", "garbage\n0\n-#{pid}\n+#{pid}\n#{pid}abc\n#{pid}.0\n99999999999\n#{pid}\n")
       out = StringIO.new
 
       workspace(root, out:).lock_and_recover {}

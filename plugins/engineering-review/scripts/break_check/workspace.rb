@@ -108,15 +108,16 @@ module BreakCheck
     def relative(path) = path.delete_prefix("#{@root}/")
 
     # A pid can be reused, so a left test run is named, never killed. A line
-    # that is not a pid is skipped: `kill -TERM -0` would stop the shell's
-    # own group.
+    # that is not a pid (digits only, above 0) is skipped: `kill -TERM -0`
+    # would stop the shell's own group. One too large to be a pid is no
+    # group either.
     def name_left_child
       return unless File.file?(@child)
 
-      BreakCheck.read(@child).split.map(&:to_i).select(&:positive?).each do |pid|
+      BreakCheck.read(@child).split.grep(/\A\d+\z/).map(&:to_i).select(&:positive?).each do |pid|
         Process.kill(0, -pid)
         @out.puts "A test run left by a killed break check may still be running; stop it with: kill -TERM -#{pid}"
-      rescue Errno::ESRCH, Errno::EPERM
+      rescue Errno::ESRCH, Errno::EPERM, RangeError
         nil
       end
     ensure

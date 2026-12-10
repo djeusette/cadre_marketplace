@@ -26,13 +26,15 @@ module BreakCheck
       # never ends.
       output = Thread.new { reader.read.scrub }
       status = finish(pid, output)
+      reaped = true
       TestRun.new(output: output.value, status:)
     rescue Exception
-      # An interrupt stops the group here, before any caller's ensure (a
-      # swap's restore) runs.
-      @children.stop(pid) if @children.pids.include?(pid)
+      # An interrupt stops the group here, tracked yet or not, before any
+      # caller's ensure (a swap's restore) runs.
+      @children.stop(pid) if pid && !reaped
       raise
     ensure
+      writer&.close
       output&.kill
       reader&.close
     end

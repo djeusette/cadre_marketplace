@@ -67,7 +67,9 @@ module BreakCheck
         FileUtils.rm_f(@file)
       else
         FileUtils.mkdir_p(File.dirname(@file))
-        File.write(@file, @pids.map { "#{_1}\n" }.join)
+        # Written whole or not at all: a cut pid would name another group.
+        File.write("#{@file}.tmp", @pids.map { "#{_1}\n" }.join)
+        File.rename("#{@file}.tmp", @file)
       end
       nil
     end

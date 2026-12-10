@@ -33,6 +33,29 @@ class ColdExecutorTest < Minitest::Test
     end
   end
 
+  # Children whose `add` is interrupted: the run is spawned but never tracked.
+  class InterruptedChildren < BreakCheck::Children
+    attr_reader :spawned
+
+    def add(pid)
+      @spawned = pid
+      raise Interrupt
+    end
+  end
+
+  def test_a_run_interrupted_before_it_is_tracked_is_stopped_and_leaves_no_pipe_open
+    with_repo(fake_files("hang")) do |root|
+      children = InterruptedChildren.new(root)
+      executor = BreakCheck::ColdExecutor.new(profile: FakeProfile.call(timeout: 60), root:, children:)
+      open_before = Dir.children("/dev/fd").size
+
+      assert_raises(Interrupt) { executor.run(["test/a_test.exs"], changed: []) }
+
+      assert group_gone?(children.spawned), "the untracked run's group outlived the run"
+      assert_equal open_before, Dir.children("/dev/fd").size, "a pipe end is still open"
+    end
+  end
+
   def test_a_command_that_cannot_start_raises_its_own_error
     with_repo(fake_files("pass")) do
       profile = BreakCheck::Profiles.build("missing", FakeProfile.fields.merge("command" => ["break-check-no-such-command", "{files}"]), partition: nil)
