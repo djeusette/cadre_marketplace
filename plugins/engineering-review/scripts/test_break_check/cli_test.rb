@@ -525,17 +525,17 @@ class CliTest < Minitest::Test
   end
 
   # Calls `probe` as each replayed proof becomes a break, which is before
-  # its profile's run claims anything for itself. The module cannot be
-  # unprepended, so it goes quiet once the block ends.
+  # its profile's run claims anything for itself. Ledger.to_break is put
+  # back when the block ends.
   def with_probe_before_each_profile(probe)
-    active = true
-    BreakCheck::Ledger.singleton_class.prepend(Module.new { define_method(:to_break) { |entry|
-      probe.call if active
-      super(entry)
-    } })
+    original = BreakCheck::Ledger.method(:to_break)
+    BreakCheck::Ledger.define_singleton_method(:to_break) do |entry|
+      probe.call
+      original.call(entry)
+    end
     yield
   ensure
-    active = false
+    BreakCheck::Ledger.define_singleton_method(:to_break, original)
   end
 
   # Two fake profiles that name a failing test differently: `fake` as
