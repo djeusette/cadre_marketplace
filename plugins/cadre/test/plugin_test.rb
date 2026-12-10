@@ -136,6 +136,10 @@ class SkillTest < Minitest::Test
 
   # SKILL.md: what every branch needs, and the router.
 
+  def test_the_description_names_renaming
+    assert_includes description, "rename its app"
+  end
+
   def test_frontmatter_has_only_name_and_description
     assert_match(/^name: cadre$/, frontmatter)
     assert_equal %w[description name], frontmatter.lines.map { |line| line[/\A(\w+):/, 1] }.compact.sort
@@ -599,7 +603,7 @@ class SkillTest < Minitest::Test
 
   def test_one_pull_request_covers_the_whole_repo_unless_the_work_splits_by_app
     ["When those steps name this repo's apps and the work splits by app, the pull request is for one app",
-     "Otherwise one pull request covers every step of this repo, and its `Cadre:` line names no app."].each { |text| assert_includes start_section, text }
+     "Otherwise one pull request covers every step of this repo, and its `Cadre:` line names no app"].each { |text| assert_includes start_section, text }
     refute_includes start_section, "When they name this repo's apps"
   end
 
@@ -677,8 +681,13 @@ class SkillTest < Minitest::Test
     assert_includes link_section, "with `--app <app>` for one app"
     assert_includes milestone_refusals, "app: must be lowercase letters, digits, - or _"
     refute_includes milestone, "as `cadre repo show` lists it"
-    assert_includes milestone, "its `name` from `cadre repo show <repo> --json`'s `targets`"
-    assert_includes milestone, "when it can't be connected yet, tell the person and ask whether to wait, or to open the pull request with a `Cadre:` line that names no app"
+    assert_includes milestone, "For one app's pull request, its app is one of the repo's connected apps, its `name` from `cadre repo show <repo> --json`'s `targets`"
+    assert_includes milestone, "gets it connected under the step's name before the PR names it: pass `--name <app>` with the step's app"
+    assert_includes milestone, "When the app is already connected under another name, rename it to the step's name, as \"Rename an app\" says, once the person confirms."
+    assert_includes milestone, "tell them a PR with no app counts on every step of this repo and shows as deployed only once the app is connected."
+    assert_includes link_section, "`cadre pr link` refuses a name none of the repo's apps answers to, and lists them"
+    assert_includes milestone_refusals, "check with the person which of the apps it lists the pull request is for, or connect the app first, as [connect.md](connect.md) says."
+    assert_includes milestone, "When it can't be connected yet, tell the person and ask whether to wait, or to open the pull request with a `Cadre:` line that names no app"
     assert_includes link_section, "takes a connected app's name from `cadre repo show <repo> --json`"
     ["`app: <repo> has no app <app>. Its apps: …`", "`app: <repo> has no app connected yet: …`"].each { |text| assert_includes milestone_refusals, text }
     refute_includes milestone, "app: needs a milestone"
@@ -944,7 +953,8 @@ class SkillTest < Minitest::Test
     assert_includes connect, %q{- To rename an app, follow "Rename an app".}
     rename = section(connect, "## Rename an app")
     ["cadre repo rename <repo> <app> <new-name> --json", "once the person confirms", "still find", "`former_names`"].each { |text| assert_includes rename, text }
-    ["a new Vercel app needs `--name <app>`", "`name: <name> is already an app of <repo>: pick another name.`",
+    ["a new Vercel app needs `--name <app>`", "`name: <name> is already an app of <repo>: pick another name.`", "`name: <name> was <other>'s name: pick another name.`",
+     "`name: <name> is the <Platform> app of <other>: pick another name.`",
      "`name: <slug>/<n> would name <name> twice: drop one of its steps first.`",
      "`name: <app> is named after its platform and can't be renamed.`",
      "`<repo> has no app <app>. Run cadre repo show <repo>.`"].each { |text| assert_includes connect_refusals, text }
@@ -1259,7 +1269,7 @@ class PrDescriptionTest < Minitest::Test
     ["a line of its own that reads exactly `Cadre: <slug>/<n>`", "or `Cadre: <slug>/<n> <app>` for a pull request for one app",
      "Cadre reads this line and links the pull request to that milestone", "a PR without it shows as not linked",
      "The app is a connected app of the repo, by its name in Cadre, as `cadre repo show` lists it (a target's `name`): lowercase letters, digits, `-` or `_`.",
-     "An app has to be connected before a PR names it", "its name from `cadre repo show <repo> --json`", "never the repo's name",
+     "An app has to be connected before a PR names it", "its name from `cadre repo show <repo> --json`", "never from the repo's name",
      "a name Cadre can't place links the PR to the milestone with no app",
      "A spec that names only its project `<slug>` maps its increment to a milestone as \"Track a milestone's implementation\" in the `cadre:cadre` skill says.",
      "A PR that Cadre does not track has no such line."].each { |text| assert_includes cadre_line, text }
