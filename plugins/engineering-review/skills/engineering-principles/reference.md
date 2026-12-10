@@ -12,7 +12,7 @@ A bad/good pair for each group of rules in `SKILL.md`, in neutral pseudocode. [r
 - [F. Comments and docs (EP-F1–F5)](#f-comments-and-docs-ep-f1f5): examples for EP-F1, EP-F4
 - [G. Tests (EP-G1–G6)](#g-tests-ep-g1g6): examples for EP-G4, EP-G5
 - [H. Concurrency, transactions and side effects (EP-H1–H14)](#h-concurrency-transactions-and-side-effects-ep-h1h14): examples for EP-H5, EP-H6, EP-H8, EP-H10, EP-H11, EP-H12, EP-H14
-- [I. Change hygiene (EP-I1–I7)](#i-change-hygiene-ep-i1i7): examples for EP-I1, EP-I3, EP-I4, EP-I6, EP-I7
+- [I. Change hygiene (EP-I1–I8)](#i-change-hygiene-ep-i1i8): examples for EP-I1, EP-I3, EP-I4, EP-I6, EP-I7, EP-I8
 - [J. Code smells (EP-J1–J18)](#j-code-smells-ep-j1j18): examples for EP-J5
 - [K. Data access and performance (EP-K1–K11)](#k-data-access-and-performance-ep-k1k11): examples for EP-K6, EP-K11
 
@@ -175,7 +175,7 @@ EP-H14 and EP-H10: the event carries what happened, and only what matters once p
    on ParticipationRecorded → confirm(event.user_id)                     // who connected, as it happened
 ```
 
-## I. Change hygiene (EP-I1–I7)
+## I. Change hygiene (EP-I1–I8)
 
 ```
 ✗  fetch(id) { return get(id) }     // left behind after the refactor made it a pass-through
@@ -205,8 +205,8 @@ EP-I4 — one feature per change, each one deployable and usable:
 EP-I6: a migration that may have run is final; the schema moves forward.
 
 ```
-✗  edit 20261001_create_live_sessions: add role to live_participations   // production ran it last week and never gets the column
-✓  new 20261028_add_role_to_live_participations: add role               // every database runs the same sequence
+✗  edit 20261001093412_create_live_sessions: add role to live_participations   // production ran it last week and never gets the column
+✓  new 20261028141907_add_role_to_live_participations: add role         // every database runs the same sequence
 ```
 
 EP-I7: a change to what rows mean names every reader.
@@ -214,6 +214,14 @@ EP-I7: a change to what rows mean names every reader.
 ```
 ✗  record participation(host, role: "host")            // count_participants, "members who took part", now counts the host
 ✓  the change lists count_participants, the run summary and the stacked PR that reads them, and counts role "viewer" there
+```
+
+EP-I8: a timestamped file carries the real time it was created, in its tool's format.
+
+```
+✗  20261208100000_add_invitations      // a made-up time: sorts before migrations main ran on 2026-12-09
+✗  2026121014_add_invitations          // 10 digits where the tool writes 14
+✓  20261210142427_add_invitations      // the generator's name: the UTC second it was created
 ```
 
 ## J. Code smells (EP-J1–J18)
