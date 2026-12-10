@@ -141,7 +141,7 @@ The runner hands a request's output, without the `done` line, and its status to 
 
 ### How a run goes
 
-1. **Before any test.** Lock, partitions claimed, recovery, the checks and the skip of proven breaks, as today. Then, under `--jobs`, the workers are made or synced. Servers start only when a break or a replay will run. `--jobs 1` is a pool of one worker that is the tree itself, so one loop serves every case *(Fable's call, taken)*.
+1. **Before any test.** Lock, partitions claimed, recovery, the checks and the skip of proven breaks, as today. Then, under `--jobs`, the workers are made or synced. Servers start only when a break or a replay will run. `--jobs 1` is a pool of one `TreeWorker`, so one loop serves every case (see The code's structure).
 2. **One chunk at a time per worker.** The chunk's green baseline (a request with `changed: []`, or a cold run), then each of its breaks, then, with a server, the chunk's **closing green run**, another request with `changed: []`.
 3. **Only `caught` comes from a server.** A server `caught` is held, not written: once the chunk's closing green run passes, its held proofs go to the ledger. A red closing run means state leaked: the runner drops the held proofs, restarts that worker's server, and sends the chunk's breaks to the cold queue. A run killed before a chunk closes loses that chunk's held proofs, which the next run redoes *(my call: a proof needs a green run after it; this changes contract item 10 for server proofs)*. A cold `caught` is written at once, as today.
 4. **The cold queue.** These go to it: a server `NOT CAUGHT`, a server `doesn't compile`, a `cold` status, a break whose request the server died in, and a chunk's breaks after a red closing run. The queue runs once every server has exited, as chunks spread over the workers: each chunk's green baseline cold first, then its breaks. Their verdicts are the ones printed and kept.
@@ -154,6 +154,42 @@ The runner hands a request's output, without the `done` line, and its status to 
 8. Exit codes are unchanged.
 
 The ledger format and the table don't change: a proof doesn't say whether it came from a server or a worker.
+
+### The code's structure
+
+Two interfaces cross: **where** a break happens (a worker) and **how** a test run happens (an executor). The scheduler drives workers only, and never knows which kind of worker or executor it holds *(David's call, 2026-12-10)*. Ruby has no behaviours, so each interface is a module documenting its methods, and a shared contract test suite that every implementation must pass.
+
+**`Worker`: where breaks happen.**
+
+| Method | Does |
+|---|---|
+| `root`, `partition` | the tree it runs in, and its partition (or none) |
+| `prepare` | makes it ready to run a chunk |
+| `swap(brk) { … }` | puts the break in, yields, and always takes it out, verified, even on an exception |
+| `run(tests, changed:)` → `TestRun` | runs through its executor |
+| `replace_executor(executor)` | for the fallback to cold |
+| `close` | stops its executor |
+
+- `TreeWorker`: the repository itself, `--jobs 1`. `prepare` does nothing; `swap` uses today's journal. Today's behaviour, moved behind the interface.
+- `CopyWorker`: a copy in the user cache, `--jobs` above 1. `prepare` makes or syncs it; `swap` records `.breaking`.
+
+**`Executor`: how a test run happens.**
+
+| Method | Does |
+|---|---|
+| `start` | ready to take runs; raises `NotStarted` with a reason, or `Refused` on a `refusal` |
+| `run(tests, changed:)` → `TestRun` | one run, its output and status: `passed`, `failed`, `timed_out`, `cold` or `died` |
+| `alive?` | whether it can take another run |
+| `stop` | ends it and every process it started |
+
+- `ColdExecutor`: the profile's `command`, a fresh process group per run. `start` and `alive?` are trivial; it never answers `cold` or `died`.
+- `ServerExecutor`: the protocol. It owns the server process, the ready line, request ids and the `done` line.
+
+**Shared by every worker**, each behind its own mutex: the `Ledger` (held proofs written when a chunk closes), the `Output` (one line at a time), and the `Children` (pids in `.breaks/child`). The `PartitionClaims` take their `flock`s before any worker exists.
+
+**The `Scheduler`** owns chunks, held proofs, the closing green run, the cold queue, a red baseline mid-run, server deaths and the fallback, and the outcome classification (contract item 9, unchanged). It takes a list of workers, so `--jobs 1` and `--jobs N` are one loop: a pool of one `TreeWorker`, or of N `CopyWorker`s.
+
+**Shared contract tests.** One suite runs against `TreeWorker` and `CopyWorker` (a break swapped in and out, a swap that raises, a killed run's break undone by the next `prepare`, the tree's hashes), and one against `ColdExecutor` and `ServerExecutor` with the fake server (pass, fail, timeout, output carried whole, `stop` leaving no process). What the kit does for servers in any language, these do for the runner's own pieces; the four-way end-to-end runs then check the whole.
 
 ### The ExUnit server
 
@@ -213,6 +249,7 @@ Extensive means each of these, all in CI, one job per stack:
   - partitions: claimed per worker; one held by another session, exit 2; `--jobs` above 1 refused for a profile with neither `{partition}` nor `parallel`.
   - workers: made by clone (in a macOS job) and by plain copy (asserted everywhere); made under a temporary name; synced, a file written as new; a same-size break with an unchanged modification time left by a killed run, undone through `.breaking`; `worker_owned` left alone; `.git`, `.breaks/` and a nested git worktree skipped; an absolute symlink into the tree re-rooted; a relative one leaving the tree refused; `GIT_CEILING_DIRECTORIES` set; the tree never broken; a proof's hashes from the worker; an edit to the tree mid-run leaving a stale proof; chunks split at ⌈breaks ÷ N⌉; the ledger, the output and `.breaks/child` written whole under concurrent breaks; a red baseline mid-run, closed chunks kept, exit 2; a TERM mid-run stopping every group; a timeout stopping its own worker's group only; recovery naming several pids.
   - together: `--jobs 2` with a server per worker; one worker's server falling back to cold while the other keeps its own; the cold queue spread over workers; a replay of two profiles with `--jobs`.
+- **The shared contract tests** on both workers and both executors (The code's structure).
 - **The kit** on every shipped server, against its fixtures.
 - **Each server, fixture tests**, at each version the team uses (ExUnit: Elixir 1.20, a fixture with no dependencies; Vitest: 3.2 and 4.1, one committed lockfile each): for ExUnit, caught; not caught; a compile error; a test file that doesn't compile; a module read by another at compile time (the `platforms/0` case); a stale dependent through an export reference (a struct); a `.heex`-style external resource; a file it can't map, answering `cold`; `--warnings-as-errors` on a break that leaves an unused variable; back to start between requests, md5s checked; an unknown manifest shape. For Vitest, caught, not caught, a changed file invalidated then restored, a `verbose` reporter read, an unsupported version and `isolate: false` refused.
 - **End to end.** A small fixture repo per stack with a server (ExUnit, Vitest) and one without (Minitest), each run in CI through the real runner four ways: cold, `--jobs 2`, server, `--jobs 2` with servers. The four ledgers must hold the same proofs and the same failing-test names.
@@ -221,7 +258,7 @@ Extensive means each of these, all in CI, one job per stack:
 
 ## Left to the builder
 
-- File layout under `scripts/`, help text and messages, within this design.
+- File layout under `scripts/`, class and file names, help text and messages, within this design and its structure.
 - The JSON reading in the `.exs` (Elixir's `JSON`) and the `.mjs`.
 - Each repo's server `command`, including its database preparation, and its `worker_owned` paths.
 - How much of `proto/break-check-parallel` (21a52eb) to keep: it was written before this design, without servers, chunks, partition claims or a cache folder outside the tree.
@@ -239,10 +276,10 @@ Extensive means each of these, all in CI, one job per stack:
 
 ### Increment 2a — Server mode in the runner, and the kit (cadre marketplace)
 
-- **Delivers:** the `server` field, `{scripts}`, the protocol, partitions claimed, chunks, held proofs, the cold queue, a red baseline mid-run, the fallback, `--cold`; the run loop built as a pool of one worker that is the tree; the kit, the fake server and the Minitest end-to-end fixture; `contract.md`, `server.md` and `SKILL.md`.
+- **Delivers:** the `server` field, `{scripts}`, the protocol, partitions claimed, chunks, held proofs, the cold queue, a red baseline mid-run, the fallback, `--cold`; the `Worker` and `Executor` interfaces with `TreeWorker`, `ColdExecutor` and `ServerExecutor`, the `Scheduler`, and their shared contract tests; the kit, the fake server and the Minitest end-to-end fixture; `contract.md`, `server.md` and `SKILL.md`.
 - **Deployable alone:** no repo profile has a server yet, so every run stays cold; partition claims apply at once, which only refuses what a shared database would have made flaky.
 - **Consumers:** every repo, through partition claims.
-- **Code files:** about 7 — `scripts/break_check/profile.rb`, `run.rb`, `cli.rb`, a new `server.rb`, a new `partitions.rb`, `plugin.json`, `marketplace.json` (the kit, fixtures and tests are tests).
+- **Code files:** about 10 — `scripts/break_check/profile.rb`, `run.rb` (becoming the scheduler), `cli.rb`, `workspace.rb` (becoming `TreeWorker`), new files for the interfaces, `ColdExecutor`, `ServerExecutor` and the partition claims, `plugin.json`, `marketplace.json` (the kit, fixtures and tests are tests). Larger than the preferred size because the interfaces and the server mode come in together: the plan may put the refactor behind the interfaces, with no change in behaviour, in its own PR first *(my call)*.
 - [ ] PR
 
 ### Increment 2b — The ExUnit server (cadre marketplace)
@@ -279,10 +316,10 @@ Extensive means each of these, all in CI, one job per stack:
 
 ### Increment 6 — Workers: `--jobs N` (cadre marketplace)
 
-- **Delivers:** workers in the user cache, their make and sync, `.breaking`, symlinks re-rooted, nested worktrees skipped, `worker_owned`, `parallel`, a partition per worker, chunks across workers, a server per worker, the cold queue spread over workers, several pids in `.breaks/child`; the workers' unit tests, a macOS CI job for clones, and the four-way end-to-end runs; `contract.md` and `SKILL.md` (`--jobs` documented, not yet the recipes' default).
+- **Delivers:** `CopyWorker` and the pool of N: workers in the user cache, their make and sync, `.breaking`, symlinks re-rooted, nested worktrees skipped, `worker_owned`, `parallel`, a partition per worker, chunks across workers, a server per worker, the cold queue spread over workers, several pids in `.breaks/child`; `CopyWorker` through the shared worker contract tests, the workers' unit tests, a macOS CI job for clones, and the four-way end-to-end runs; `contract.md` and `SKILL.md` (`--jobs` documented, not yet the recipes' default).
 - **Deployable alone:** `--jobs 1` is the default and behaves as before.
 - **Consumers:** anyone passing `--jobs`.
-- **Code files:** about 8 — a new `workers.rb`, `run.rb`, `profile.rb`, `cli.rb`, `ledger.rb`, `workspace.rb`, `plugin.json`, `marketplace.json`.
+- **Code files:** about 7 — a new `CopyWorker` file, the scheduler (its pool), `profile.rb`, `cli.rb`, `ledger.rb`, `plugin.json`, `marketplace.json`.
 - [ ] PR
 
 ### Increment 7 — Every repo set for workers, and `--jobs 4` by default (all team repos, then the cadre marketplace)
