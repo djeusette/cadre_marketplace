@@ -93,8 +93,9 @@ module BreakCheck
       refuse(name, "unknown key #{unknown.join(", ")}") if unknown.any?
     end
 
-    # `{files}` stands alone after the program: a command of one string
-    # would run through the shell.
+    # `{files}` stands alone after the program: each test file becomes one
+    # whole argument, and the program is always the profile's own, never a
+    # test file.
     def self.check_values(name, fields)
       command = fields["command"]
       unless strings?(command) && command.count("{files}") == 1 && command.first != "{files}"
