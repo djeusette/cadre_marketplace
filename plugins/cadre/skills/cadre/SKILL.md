@@ -13,6 +13,8 @@ To write a repo's Skills table, go straight to [skills.md](skills.md): it runs n
 
 Run `gh auth status`. When it fails, tell the person to run `gh auth login`, and stop. The CLI is downloaded with `gh`.
 
+The session's organization is the one a launch prompt's `Cadre organization: <slug>.` line names, or the one the person names. Pass `--org <slug>` to every `cadre` command for the rest of the session.
+
 ## Install or update the CLI
 
 Run `cadre version`.
@@ -25,22 +27,22 @@ Run `cadre version`.
   ```
 
   Then run `cadre version` again. When the command is still missing, `~/.local/bin` is not on the person's `PATH`: tell them to add it, and stop.
-- When it reports a version below `0.23.0`, run `cadre upgrade`: it prints `Upgraded cadre from <old> to <new>.` When it fails, tell the person what it printed, and stop.
+- When it reports a version below `0.28.0`, run `cadre upgrade`: it prints `Upgraded cadre from <old> to <new>.` When it fails, tell the person what it printed, and stop.
 
 ## Sign in
 
-Run `cadre whoami --json`. It succeeds when the exit code is 0 and the JSON holds an `email`.
+Run `cadre whoami --json`, with `--org <slug>` once the session has an organization. It succeeds when the exit code is 0 and the JSON holds an `email`.
 
-- `Not signed in. Run cadre login --url <url>.`:
-  1. Ask the person for their Cadre URL, the address they open Cadre at in their browser, such as `https://cadre.example.com`. The URL comes from the person alone.
-  2. Run `cadre login --url <url>` with it in the background (Bash `run_in_background`): it waits up to 10 minutes for the person to click **Allow**, and a foreground command shows its output only once it exits.
-  3. Read its first two output lines, `Opening <uri> in your browser.` and `Check that the page shows this code: <code>`, and tell the person the URL and the code: they check that the page shows that code, then click **Allow**.
-  4. Wait for the command to exit and read `Signed in as <email>.`
-- `Your key for <url> is no longer valid. Run cadre login --url <url>.`: run `cadre login --url <url>` with the URL the message names, as above. Any `cadre` command can print this line later in a run: sign in again the same way, then run that command again.
-- `--url must be an http:// or https:// URL with a host, …`: the URL is not a full address; ask the person for it again.
+- `Not signed in. Run cadre login.`, `No login for <slug> on this computer. Run cadre login --org <slug>.` or `Your login to <url> no longer works. Run cadre login.`: run the command the line names:
+  1. Run it in the background (Bash `run_in_background`): it waits up to 10 minutes for the person to click **Allow**, since a foreground command shows nothing until it exits.
+  2. Read its first two output lines, `Opening <uri> in your browser.` and `Check that the page shows this code: <code>`, and tell the person the URL and the code: they check that the page shows that code, pick the organization if the page asks, then click **Allow**.
+  3. Wait for the command to exit and read `Signed in to <Name> (<host>) as <email>.`
+- `Your key for <slug> is no longer valid. Run cadre login --org <slug>, or cadre logout --org <slug> to drop it.`: run `cadre login --org <slug>` as above. Any `cadre` command can print this line later in a run: sign in again the same way, then run that command again.
+- A line ending `Add --org <slug> to say which organization.`: run `cadre orgs --json` and ask the person which of its `logins` to use: that `organization` becomes the session's organization. Then start this section again.
+- A line followed by `Run cadre logout to remove it.`: tell the person the first line. After `Could not reach <url> to update your login: …`, ask them whether to try again or to drop the login, whose key stays valid on the server; otherwise drop it. To drop it, run `cadre logout` without `--org`, which refuses it. Then start this section again.
 - Any other output from `cadre whoami` or `cadre login`: tell the person what it printed, and stop.
 
-`cadre login` stores the key itself: the person never types or copies one.
+Run `cadre login --org <slug>` only when the person, a launch prompt or a `cadre` line names the organization; never pick one yourself, and never ask for a URL. `cadre login` stores the key itself: the person never types or copies one.
 
 ## What to read next
 
@@ -59,4 +61,4 @@ Before writing, checking or editing a pull request's title or description, load 
 
 For a command's flags, run `cadre help <command>`: these files name a flag only to say when to pass it.
 
-When `cadre` refuses with a line no file names, tell the person what it printed and stop. When that line lists the valid names, ask the person which one, and run the command again with it.
+When a `cadre` command prints a line "Sign in" names, answer it as "Sign in" says, then run that command again. When `cadre` refuses with a line no file names, tell the person what it printed and stop. When that line lists the valid names, ask the person which one, and run the command again with it.

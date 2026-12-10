@@ -50,7 +50,7 @@ When the person's words match more than one item, ask which. To undo a tick, cha
 
 ## Open Deploy in the right folder
 
-cadre's Deploy button opens Claude Desktop in the folder the person linked with `cadre link`. Without one, Desktop opens the folder it used last, and the prompt's last line names the repo.
+cadre's Deploy button opens Claude Desktop in the folder the person linked with `cadre link`. Without one, Desktop opens the folder it used last, and the prompt's last line names the repo. The prompt's `Cadre organization: <slug>.` line sets the session's organization, as "Before you start" in [SKILL.md](SKILL.md) says.
 
 Run `cadre link` in a checkout of the repo. Run it only when the person asks. Two of its answers need more than telling the person:
 

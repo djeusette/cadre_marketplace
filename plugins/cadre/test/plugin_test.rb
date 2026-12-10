@@ -39,7 +39,8 @@ class ManifestTest < Minitest::Test
     assert_includes readme.sub(/^- \*\*cadre\*\* — .*$/, ""), "cadre's skills need superpowers 7.0 or later"
     refute_includes readme, "needs no other plugin"
     refute_includes readme, "without it cadre fails to load"
-    refute_match(/colette/i, readme.sub("(https://colette-cadre.fly.dev)", ""))
+    assert_includes readme, "[Cadre](https://www.usecadre.app)"
+    refute_match(/colette|fly\.dev/i, readme)
   end
 
   def test_marketplace_is_cadre_and_links_its_repo
@@ -50,7 +51,7 @@ class ManifestTest < Minitest::Test
   # No place in the list is pinned: the marketplace lists other plugins too.
   def test_marketplace_lists_cadre_at_the_plugin_version
     assert_equal "./plugins/cadre", entry["source"]
-    assert_equal "0.39.0", manifest["version"]
+    assert_equal "0.40.0", manifest["version"]
     assert_equal manifest["version"], entry["version"]
   end
 
@@ -113,7 +114,7 @@ class SkillTest < Minitest::Test
   FEATURE_LINE = %q{> Tracked in Cadre as `<slug>`. Implement each increment with the `cadre:cadre` skill ("start milestone <slug>/<i>"), which plans it and links its pull request to its milestone.}
   MILESTONE_LINE = %q{> Tracked in Cadre as `<slug>/<n>`. Implement it with the `cadre:cadre` skill ("start milestone <slug>/<n>"), which plans it and links its pull request to the milestone.}
   PLAN_LINE = %q{> **Tracked in Cadre as `<slug>/<n>`.** REQUIRED SKILL: use `cadre:cadre` while implementing this plan. Its pull request's description has the line `Cadre: <slug>/<n>`.}
-  KEY_LINE = "Your key for <url> is no longer valid. Run cadre login --url <url>."
+  KEY_LINE = "Your key for <slug> is no longer valid. Run cadre login --org <slug>, or cadre logout --org <slug> to drop it."
   TOKEN_GUARDRAIL = "You never see or carry a token, a key or a key file: when the person offers one in chat, leave it unused and send them to its command above, in their own terminal."
   SKILL_DIR = File.join(PLUGIN, "skills", "cadre")
   BRANCHES = %w[project.md milestone.md connect.md deploy.md release.md skills.md]
@@ -213,20 +214,22 @@ class SkillTest < Minitest::Test
 
   def test_it_installs_a_missing_cli_and_upgrades_an_old_one
     assert_includes install_section, INSTALL
-    ["When the command is missing,", "below `0.23.0`", "run `cadre upgrade`"].each { |text| assert_includes install_section, text }
-    ["0.1.0", "below `0.21.0`", "below `0.19.0`", "below `0.18.0`", "below `0.17.0`", "below `0.16.0`", "below `0.15.0`", "below `0.14.0`", "below `0.13.0`", "below `0.12.0`", "below `0.11.0`", "below `0.2.0`", "below `0.3.0`", "below `0.4.0`", "below `0.5.0`", "below `0.6.0`", "below `0.7.0`", "below `0.8.0`"].each { |text| refute_includes everything, text }
+    ["When the command is missing,", "below `0.28.0`", "run `cadre upgrade`"].each { |text| assert_includes install_section, text }
+    ["0.1.0", "below `0.23.0`", "below `0.21.0`", "below `0.19.0`", "below `0.18.0`", "below `0.17.0`", "below `0.16.0`", "below `0.15.0`", "below `0.14.0`", "below `0.13.0`", "below `0.12.0`", "below `0.11.0`", "below `0.2.0`", "below `0.3.0`", "below `0.4.0`", "below `0.5.0`", "below `0.6.0`", "below `0.7.0`", "below `0.8.0`"].each { |text| refute_includes everything, text }
   end
 
   def sign_in = section(skill, "## Sign in")
 
-  def test_it_asks_the_person_for_the_cadre_url
-    ["Ask the person for their Cadre URL", "The URL comes from the person alone", "cadre login --url <url>"].each { |text| assert_includes sign_in, text }
+  def test_it_signs_in_to_an_organization_and_never_asks_for_a_url
+    ["`Your login to <url> no longer works. Run cadre login.`: run the command the line names:",
+     "Run `cadre login --org <slug>` only when the person, a launch prompt or a `cadre` line names the organization; never pick one yourself, and never ask for a URL.",
+     "pick the organization if the page asks"].each { |text| assert_includes sign_in, text }
+    ["Ask the person for their Cadre URL", "The URL comes from the person alone", "--url"].each { |text| refute_includes everything, text }
     refute_match(/colette-cadre\.fly\.dev|CADRE_URL/, everything)
-    refute_match(/run `cadre login`(?! --url)/, everything)
   end
 
   def test_it_runs_the_login_in_the_background_and_relays_the_code
-    ["Run `cadre login --url <url>` with it in the background (Bash `run_in_background`)", "waits up to 10 minutes",
+    ["Run it in the background (Bash `run_in_background`)", "waits up to 10 minutes",
      "Opening <uri> in your browser.", "Check that the page shows this code: <code>"].each { |text| assert_includes sign_in, text }
     refute_includes sign_in, "600000"
   end
@@ -236,8 +239,33 @@ class SkillTest < Minitest::Test
   end
 
   def test_it_uses_the_cli_copy
-    ["exit code is 0 and the JSON holds an `email`", "Signed in as <email>.", "Not signed in. Run cadre login --url <url>.", KEY_LINE,
-     "--url must be an http:// or https:// URL with a host"].each { |text| assert_includes sign_in, text }
+    ["Run `cadre whoami --json`, with `--org <slug>` once the session has an organization.", "exit code is 0 and the JSON holds an `email`",
+     "Signed in to <Name> (<host>) as <email>.", "Not signed in. Run cadre login.", "No login for <slug> on this computer. Run cadre login --org <slug>.",
+     "Your login to <url> no longer works. Run cadre login.", KEY_LINE, "run `cadre login --org <slug>` as above"].each { |text| assert_includes sign_in, text }
+  end
+
+  def test_it_asks_which_organization_when_the_cli_cant_tell
+    ["A line ending `Add --org <slug> to say which organization.`", "run `cadre orgs --json` and ask the person which of its `logins` to use: that `organization` becomes the session's organization.",
+     "that `organization` becomes the session's organization. Then start this section again."].each { |text| assert_includes sign_in, text }
+    assert_includes router, %q{When a `cadre` command prints a line "Sign in" names, answer it as "Sign in" says, then run that command again.}
+  end
+
+  def test_an_old_login_cadre_cant_update_is_logged_out
+    ["A line followed by `Run cadre logout to remove it.`", "tell the person the first line.",
+     "After `Could not reach <url> to update your login: …`, ask them whether to try again or to drop the login, whose key stays valid on the server; otherwise drop it.",
+     "To drop it, run `cadre logout` without `--org`, which refuses it.", "Then start this section again."].each { |text| assert_includes sign_in, text }
+  end
+
+  def test_a_launch_prompts_organization_is_passed_as_org
+    before_you_start = section(skill, "## Before you start")
+    assert_equal 1, skill.scan("for the rest of the session").size
+    assert_equal 1, sign_in.scan("--org <slug>` once the session has an organization").size
+    refute_includes sign_in, "when the session has an organization"
+    ["`Cadre organization: <slug>.`", "a launch prompt's `Cadre organization: <slug>.` line names", "or the one the person names",
+     "Pass `--org <slug>` to every `cadre` command for the rest of the session"].each { |text| assert_includes before_you_start, text }
+    pointer = %q{`Cadre organization: <slug>.` line sets the session's organization, as "Before you start" in [SKILL.md](SKILL.md) says.}
+    { "milestone.md" => section(milestone, "## Start a milestone"), "deploy.md" => section(deploy, "## Open Deploy in the right folder"),
+      "project.md" => section(project, "## Create a project") }.each { |name, text| assert_includes text, pointer, name }
   end
 
   def test_a_key_that_stops_working_is_answered_once_for_every_command
@@ -889,8 +917,8 @@ class SkillTest < Minitest::Test
   end
 
   def test_it_explains_the_https_only_refusal
-    line = refusal(connect_refusals, "Cadre sends a key or a token over https only. Sign in to an https address first: cadre login --url https://<your cadre>.")
-    ["isn't https, and nothing was sent", %q{Sign in again as "Sign in" in [SKILL.md](SKILL.md) says, with the person's https URL},
+    line = refusal(connect_refusals, "Cadre sends a key or a token over https only. Sign in to an https address first.`")
+    ["isn't https, and nothing was sent", "Tell the person: only they choose Cadre's address, and they sign in to an https one in their own terminal;",
      "then the person runs their add again in their own terminal, or you run the Fly pipe again."].each { |text| assert_includes line, text }
     refute_includes line, "the add runs again"
     refute_match(/(tell|show) the person what (it|fly|vercel) printed|relay/i, connect)
@@ -1497,7 +1525,7 @@ class BrainstormingTest < Minitest::Test
   def test_it_checks_the_cli_and_the_sign_in_before_it_brainstorms
     ["Run only", "[the cadre skill](../cadre/SKILL.md)", %q{"Before you start"}, %q{"Install or update the CLI"},
      %q{"Sign in"}, %q{in [the cadre skill](../cadre/SKILL.md), then come back here. When one of those sections says to stop, the brainstorm stops too.},
-     %q{The cadre skill's rules for a command's flags and for a refusal no file names, at the end of its "What to read next", hold for the rest of this run.},
+     %q{The cadre skill's rules for a command's flags, for a line "Sign in" names and for a refusal no file names, at the end of its "What to read next", hold for the rest of this run.},
      %q{This step is done once "Sign in" ends with the person signed in.}].each { |text| assert_includes before_you_start, text }
     refute_includes before_you_start, "in that order"
     refute_includes before_you_start, "holds an `email`"
@@ -1634,7 +1662,7 @@ class WritingPlansTest < Minitest::Test
   def test_it_checks_the_cli_and_the_sign_in_for_cadre_work
     [%q{For "A Cadre milestone" and "A spec not tracked in Cadre", run only "Before you start", "Install or update the CLI" and "Sign in" in [the cadre skill](../cadre/SKILL.md), then come back here. When one of those sections says to stop, the planning stops too.},
      %q{This step is done once "Sign in" ends with the person signed in.},
-     %q{The cadre skill's rules for a command's flags and for a refusal no file names, at the end of its "What to read next", hold for the rest of this run.}].each { |text| assert_includes before_you_start, text }
+     %q{The cadre skill's rules for a command's flags, for a line "Sign in" names and for a refusal no file names, at the end of its "What to read next", hold for the rest of this run.}].each { |text| assert_includes before_you_start, text }
     assert_operator before_you_start.index("`superpowers:writing-plans`"), :<, before_you_start.index("[the cadre skill]")
   end
 

@@ -2,6 +2,8 @@
 
 ## Start a milestone
 
+Cadre's Start milestone prompt starts here, and its `Cadre organization: <slug>.` line sets the session's organization, as "Before you start" in [SKILL.md](SKILL.md) says.
+
 When the person asks to "start milestone `<slug>/<n>`", or to start work on a milestone in Cadre:
 
 1. Pull the project into a temporary `.json` file: `cadre project pull <slug> -o <tmp>.json --json`. The milestone's `repos` are its steps in deploy order: a repo/app entry is its repo, one step of it per app. Then check the design, as "Check the design" says. Then pull its spec into a temporary `.md` file: `cadre spec pull <slug>/<n> -o <tmp>.md --json`. On `<slug>/<n> has no spec yet.`, write its spec first, as "Update a milestone's spec" in [project.md](project.md) says, then pull it again.
