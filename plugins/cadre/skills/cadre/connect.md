@@ -15,7 +15,7 @@ Then, by what was asked:
 
 1. Each app has its own config file and status URL, so ask the person for both for each app, the status URL as "Status URLs" says. A config file other than `fly.production.toml` or `fly.toml` is passed as `--fly-config <file>`.
 2. When the repo already has an app and the person names another Fly app, ask whether that is a further app or a move: `--fly-app` alone adds a further app, and a move passes `--name <existing>`, the name of the app that moves, with its new `--fly-app`.
-3. Run `cadre repo set <repo> --fly-app <app> --json`, with `--fly-config <file>` and `--status-url <url>` when the app has them.
+3. Run `cadre repo set <repo> --fly-app <app> --json`, with `--fly-config <file>` and `--status-url <url>` when the app has them, and with `--name <app>` when a milestone step names the app other than its Fly app.
 4. After a set without `--name`, read `cadre repo show <repo> --json` again: when the repo now has two or more Fly apps, name them to the person, so an app added by mistake can be unset and the move made with `--name <existing>`.
 5. Report the target the JSON body holds.
 
@@ -143,7 +143,7 @@ An app's name:
 - `name: isn't used on this platform`: a host cadre can't read takes no `--name`. Set it with `--platform <name>` alone.
 - `name: must be lowercase letters, digits, - or _`: a name takes lowercase letters, digits, `-` or `_`, starts with a letter or digit, and runs to 63 characters. Pick one that fits with the person.
 - `settings: <app> is already the <Platform> app of <other>, an app of <repo>. Set <other> instead, or unset it first.`: another app of the repo already points at that Fly app or Vercel project, and `cadre deploy --all` would deploy it twice. When the person meant to change `<other>`, set it with `--name <other>`; otherwise check the app with them.
-- `name: <name> is already an app of <repo>: pick another name.`, `name: <name> was <other>'s name: pick another name.` and `name: <name> is the <Platform> app of <other>: pick another name.`: a rename to a name that is taken. Pick another name with the person.
+- `name: <name> is already an app of <repo>: pick another name.`, `name: <name> was <other>'s name: pick another name.` and `name: <name> is the <Platform> app of <other>: pick another name.`: a set with `--name`, or a rename, to a name another app of the repo already answers to. Pick another name with the person.
 - `name: <slug>/<n> would name <name> twice: drop one of its steps first.`: that milestone has a step for each of the two names. Drop one, as "Change a project" in [project.md](project.md) does, once the person agrees, then rename.
 - `name: <app> is named after its platform and can't be renamed.`: an app on a host cadre can't read keeps its platform's name.
 - `<repo> has no app <app>. Run cadre repo show <repo>.`: read the repo's apps and check the name with the person.

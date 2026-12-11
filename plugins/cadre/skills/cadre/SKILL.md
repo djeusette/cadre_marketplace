@@ -1,6 +1,6 @@
 ---
 name: cadre
-description: Cadre CLI. Use when asked to create, read, change or drop a Cadre project, milestone or spec, or draw a project's design canvas; start a milestone ("start milestone slug/n"), implement a Cadre-tracked spec or plan or link its pull request; connect a repo or mobile app to where it deploys or releases, rename its app, or ask where; deploy a Fly or Vercel repo, `cadre link` its checkout, release or tag a mobile build, tick a Before deploying item, or ask what can deploy, what's next on a Cadre project; write a repo's Skills table; or sign in to Cadre.
+description: Cadre CLI. Use when asked to create, read, change or drop a Cadre project, milestone or spec, or draw its design canvas; start a milestone ("start milestone slug/n"), implement a Cadre-tracked spec or plan or link its pull request; connect a repo or mobile app to where it deploys or releases, rename its app, or ask where; deploy a Fly or Vercel repo, `cadre link` its checkout, release or tag a mobile build, tick a Before deploying item, or ask what can deploy or what's next on a Cadre project; write a repo's Skills table; or sign in to Cadre.
 ---
 
 # Cadre
