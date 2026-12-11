@@ -26,7 +26,7 @@ Whoever wrote the code runs its breaks, in the same session: a fresh agent's sta
 
 Look for a committed runner (a `break_check` script its `AGENTS.md` or a README names) first: while a repository still keeps one, a committed runner of the repository's own wins, and `<runner>` below is that one, called as its `AGENTS.md` or README says.
 
-Otherwise, `<runner>` is `ruby <this skill's base directory>/../../scripts/break_check.rb`, run from the repository root; the session shows the base directory when this skill loads. It reads the repository's profiles from `.break-check.json` at the root; before changing the runner itself, read [contract.md](contract.md), which says what it does. `<runner> --help` lists its flags: `--profile NAME` picks a profile other than the file's `default`, and `--partition N` is required by a profile whose `command` or `env` names `{partition}`, so its tests run beside other sessions': pick an N no other session uses. A repository with more than one profile (such as the app's and a script folder's) runs `--uncovered` and its breaks once for each profile whose watched paths the change touches, naming it with `--profile`; `--stale` and `--table` run once, and `--stale --replay` runs once and replays each proof with the profile that made it.
+Otherwise, `<runner>` is `ruby <this skill's base directory>/../../scripts/break_check.rb`, run from the repository root; the session shows the base directory when this skill loads. It reads the repository's profiles from `.break-check.json` at the root; before changing the runner itself, read [contract.md](contract.md), which says what it does. `<runner> --help` lists its flags: `--profile NAME` picks a profile other than the file's `default`, `--partition N` is required by a profile whose `command` or `env`, or its server's, names `{partition}`, so its tests run beside other sessions' (pick an N no other session uses: a partition another break check holds stops the run with `partition <N> is held by another break check (<lock path>)`), and `--cold` runs every break with the profile's `command`, even when the profile names a `server`, to compare. A profile with a `server` starts that warm test server once per run and sends it each break's tests; [server.md](server.md) says how to write one. A repository with more than one profile (such as the app's and a script folder's) runs `--uncovered` and its breaks once for each profile whose watched paths the change touches, naming it with `--profile`; `--stale` and `--table` run once, and `--stale --replay` runs once and replays each proof with the profile that made it.
 
 A repository with neither gets `.break-check.json` before its first break, committed with `.breaks/` in its `.gitignore`. Write one profile per test suite, in the fields [contract.md's `.break-check.json`](contract.md#break-checkjson) gives, its patterns copied from what its tests really print: run one failing test and one that doesn't compile, and read the output. Each profile's check is one break of a branch that already has a test, run with `--profile <name>`: `caught` shows the profile reads its suite. Breaks go through the runner, since only it records a proof a later step or a review can read. The PR description's Break checks part, as `cadre:pr-description` gives it, comes from the runner's `--table` given the PR's base commit.
 
@@ -67,7 +67,7 @@ A breaks file is a JSON array, one object per branch:
 
 ## Results
 
-A run prints one line per break as it happens, then a summary line (`<n> caught, <n> not caught, <n> doesn't compile, <n> inconclusive`), one per profile on a replay:
+A run prints one line per break once its verdict is final: the `proven` ones first, before any test runs, then chunk by chunk (the breaks that share one set of test files), a server's `caught` once its chunk's closing green run passes, and what the server hands back to cold runs at the end. Then a summary line (`<n> caught, <n> not caught, <n> doesn't compile, <n> inconclusive`), one per profile on a replay:
 
 | Line | Means | Do |
 |---|---|---|
@@ -77,13 +77,15 @@ A run prints one line per break as it happens, then a summary line (`<n> caught,
 | `doesn't compile  <name>` | not a valid break | write another break for that branch; on a replay the proof stays stale until it is proven again, and the new break may take its name |
 | `inconclusive  <name>  (<reason>)` | a timeout, the infrastructure, another test run, or output the runner cannot read | rerun it |
 
+`server didn't start (<reason>): running cold` means the run went on with the profile's `command`: its verdicts hold, only slower. When it keeps printing, fix the server ([server.md](server.md)).
+
 `--stale` prints `replayable <file>:<line> <name>` or `gone <file>:<line> <name>` per proof, then `<n> stale`, counting both. `--uncovered` prints `<file>:<line> | <text>` per added line and `<file>:<line> | (deleted) <its first line>` per deletion, then `<n> changed lines have no fresh proof`.
 
 ## Exit codes
 
 - **0** every break was caught or already `proven`, or nothing is left.
 - **1** something is left: a break not caught, one that doesn't compile or is inconclusive, a stale or gone proof listed, a line no proof covers, a gone proof dropped. A normal end of `--uncovered`, `--stale` and `--stale --replay`: read the lines.
-- **2** the runner refused and broke nothing: no `.break-check.json` at the root or a bad one, an unknown profile, a `--partition` missing or not taken, a stale proof whose profile the file no longer has (break it again with `--profile`), Ruby older than 3.2, the lock is held, a swap missed, a bad breaks file, tests red before any break (on a replay of several profiles, after the earlier profiles' proofs are recorded), a bad command line, a path git quotes in the diff (one holding `"`, `\` or a control character), an unexpected error.
+- **2** the runner refused, and broke nothing more: no `.break-check.json` at the root or a bad one, an unknown profile, a `--partition` missing or not taken, a partition another break check holds, a server that refuses before it is ready, a stale proof whose profile the file no longer has (break it again with `--profile`), Ruby older than 3.2, the lock is held, a swap missed, a bad breaks file, tests red before their breaks (the proofs already recorded stay: the earlier chunks', and on a replay of several profiles, the earlier profiles'), a bad command line, a path git quotes in the diff (one holding `"`, `\` or a control character), an unexpected error.
 - **3** a file could not be restored, or changed while it held a break. The message names the journal entry that holds the original. When the file differs from the original only by the break, put the original back; when someone edited it meanwhile, undo the break by hand and keep their edit. Then delete the entry, or every command exits 3 again.
 
 ## The ledger
