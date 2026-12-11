@@ -114,7 +114,7 @@ A request answers `cold`, printing why, for:
 - a compile cycle among the files it must compile in order, naming them;
 - a file to compile that defines a module the test helper replaced at start, compiled in memory or loaded from other code than its beam (as `Mimic.copy` in `test_helper.exs` does), naming the module.
 
-It recompiles at least what mix would: the changed files, and every file with a compile or export reference to a stale module, a module going stale when its file references a changed or stale one through any compile, export or runtime reference. A file compiles after any file its compile-time code reaches through runtime calls. It checks again, without recompiling, the runtime dependents mix checks again, so their warnings print as cold's.
+It compiles under the project's `elixirc_options`, as mix does, and recompiles at least what mix would: the changed files, and every file with a compile or export reference to a stale module, a module going stale when its file references a changed or stale one through any compile, export or runtime reference. A file compiles after any file its compile-time code reaches through runtime calls. It checks again, without recompiling, the runtime dependents mix checks again, so their warnings print as cold's.
 
 It exits, a death the runner reruns cold, when it can't put a module back: a beam that won't load, an md5 unlike the start's, a module the test helper compiled in memory that changed or is gone.
 

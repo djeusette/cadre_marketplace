@@ -468,6 +468,7 @@ defmodule BreakServer do
     end
 
     options = [return_diagnostics: true, each_cycle: each_cycle]
+    previous = Code.compiler_options(project_compiler_options())
 
     try do
       case Kernel.ParallelCompiler.compile(first, options) do
@@ -478,8 +479,15 @@ defmodule BreakServer do
           :error
       end
     after
+      Code.compiler_options(previous)
       Agent.stop(pending)
     end
+  end
+
+  # The project's `elixirc_options` that are compiler options, as mix
+  # compiles with them; the server reads `warnings_as_errors` itself.
+  defp project_compiler_options do
+    Keyword.take(Mix.Project.config()[:elixirc_options] || [], Code.available_compiler_options())
   end
 
   defp next_batch([]), do: {nil, []}

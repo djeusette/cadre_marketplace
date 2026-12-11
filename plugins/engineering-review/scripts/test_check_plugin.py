@@ -2158,7 +2158,7 @@ class BreakCheckTest(unittest.TestCase):
                      "`--warnings-as-errors`", "`compile: \"compile --warnings-as-errors\"`", "`elixirc_options`",
                      "`Compilation failed due to warnings while using the --warnings-as-errors option`", "Elixir 1.20", "naming the Elixir version",
                      "an uncaught exception and a stack trace", "`_build`", "its requests never write it", "make the profile's `compile_error` match that line", "`exunit_strict`", "Anything else after the script, as an argument, exits before ready", "compile cycle", "`Mimic.copy`", "a beam that won't load", "an md5 unlike the start's",
-                     "`Running ExUnit with seed`", "ETS", "`:persistent_term`", "the env of every application loaded at its start", "make a break read `caught` that a cold run doesn't catch", "a protocol consolidated at start", "reads the manifest once at start", "every file with a compile or export reference to a stale module", "the runtime dependents mix checks again"):
+                     "`Running ExUnit with seed`", "ETS", "`:persistent_term`", "the env of every application loaded at its start", "make a break read `caught` that a cold run doesn't catch", "a protocol consolidated at start", "under the project's `elixirc_options`, as mix does", "reads the manifest once at start", "every file with a compile or export reference to a stale module", "the runtime dependents mix checks again"):
             self.assertIn(text, server)
         for text in ("`scripts/break_server/exunit.exs`", "`scripts/test_break_server/exunit/`", "`scripts/test_break_server/fixtures/exunit/`", "Once the runner's tests are green"):
             self.assertIn(text, contract)

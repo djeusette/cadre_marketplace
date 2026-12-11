@@ -123,6 +123,28 @@ class WarningsTest < Minitest::Test
     end
   end
 
+  # AbsentCaller calls a module no file defines; the project's
+  # no_warn_undefined keeps that call quiet in mix's compile.
+  def test_with_the_flag_the_projects_other_elixirc_options_hold_as_cold
+    brk = BreakCheck::Break.new(name: "absent caller grows", file: "lib/break_fixture/absent_caller.ex",
+      from: "n + 1", to: "n + 2", tests: ["test/absent_caller_test.exs"])
+
+    fresh_copy do |served_root|
+      fresh_copy do |cold_root|
+        [served_root, cold_root].each { absent_caller(_1) }
+        worker = server(served_root, profile: "exunit_strict")
+
+        served, run = classified(worker, brk, "exunit_strict")
+        cold_run = cold_broken_run(brk, profile: "exunit_strict", root: cold_root)
+        cold = BreakCheck::Classification.call(load_profile(cold_root, "exunit_strict", {}), brk, cold_run)
+
+        assert_equal :caught, served.result, run.output
+        refute_includes run.output, "BreakFixture.Absent.call/0 is undefined"
+        assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+      end
+    end
+  end
+
   def test_without_the_flag_the_caller_still_warns
     worker = server(compiled_copy)
     brk = fixture_break("add renamed", file: "strict_breaks.json")
@@ -149,6 +171,33 @@ class WarningsTest < Minitest::Test
   def classified(worker, brk, profile)
     run = broken_run(worker, brk)
     [BreakCheck::Classification.call(load_profile(worker.root, profile, {}), brk, run), run]
+  end
+
+  # The copy compiled with AbsentCaller, its test, and the project's
+  # no_warn_undefined naming the module it calls.
+  def absent_caller(root)
+    ExunitHelper.settle(root)
+    mix_exs = File.join(root, "mix.exs")
+    File.write(mix_exs, File.read(mix_exs).sub("deps: []", "deps: [],\n      elixirc_options: [no_warn_undefined: [BreakFixture.Absent]]"))
+    File.write(File.join(root, "lib/break_fixture/absent_caller.ex"), <<~EX)
+      defmodule BreakFixture.AbsentCaller do
+        def next(n) do
+          if System.get_env("BREAK_FIXTURE_NEVER"), do: BreakFixture.Absent.call()
+          n + 1
+        end
+      end
+    EX
+    File.write(File.join(root, "test/absent_caller_test.exs"), <<~EXS)
+      defmodule BreakFixture.AbsentCallerTest do
+        use ExUnit.Case, async: true
+
+        test "next adds one", do: assert(BreakFixture.AbsentCaller.next(1) == 2)
+      end
+    EXS
+    output, status = run_capped(%w[mix compile], chdir: root, env: {"MIX_ENV" => "test"}, timeout: 120)
+    ExunitHelper.touched(root)
+    assert_predicate status, :success?, output
+    refute_includes output, "is undefined"
   end
 
   def strict_options(root)
