@@ -1,0 +1,47 @@
+[
+  {
+    "name": "twice becomes thrice",
+    "file": "lib/break_fixture/macros.ex",
+    "from": "defmacro twice",
+    "to": "defmacro thrice",
+    "tests": [
+      "test/macros_test.exs"
+    ]
+  },
+  {
+    "name": "counter starts at ten",
+    "file": "lib/break_fixture/counter.ex",
+    "from": "count: 0",
+    "to": "count: 10",
+    "tests": [
+      "test/tally_test.exs"
+    ]
+  },
+  {
+    "name": "greeting grows",
+    "file": "lib/break_fixture/greeting.txt",
+    "from": "Hello",
+    "to": "Hello there",
+    "tests": [
+      "test/greeting_test.exs"
+    ]
+  },
+  {
+    "name": "sample grows",
+    "file": "test/support/fixtures.ex",
+    "from": "def sample, do: 3",
+    "to": "def sample, do: 30",
+    "tests": [
+      "test/fixtures_test.exs"
+    ]
+  },
+  {
+    "name": "left sides grow",
+    "file": "lib/break_fixture/pair.ex",
+    "from": "def sides, do: 2",
+    "to": "def sides, do: 20",
+    "tests": [
+      "test/pair_test.exs"
+    ]
+  }
+]

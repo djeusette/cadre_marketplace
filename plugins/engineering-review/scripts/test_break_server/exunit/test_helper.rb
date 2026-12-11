@@ -1,0 +1,207 @@
+require "stringio"
+require_relative "../../test_break_check/test_helper"
+require_relative "../../break_check/children"
+require_relative "../../break_check/classification"
+require_relative "../../break_check/cold_executor"
+require_relative "../../break_check/profile"
+require_relative "../../break_check/server_executor"
+require_relative "../../break_check/server_process"
+require_relative "../../break_check/tree_worker"
+require_relative "../../break_check/workspace"
+
+# The harness of the ExUnit server's tests: copies of the Mix fixture, a
+# command run under a cap, and the runner's own worker and executors on them.
+module ExunitHelper
+  include RepoHelper
+
+  FIXTURE = File.expand_path("../fixtures/exunit", __dir__)
+  SERVER = File.expand_path("../../break_server/exunit.exs", __dir__)
+
+  ELIXIR_REQUIRED = "the ExUnit server's tests need Elixir 1.20: run them under " \
+    "LANG=en_US.UTF-8 mise exec elixir@1.20.4-otp-29 erlang@29.0.6 --".freeze
+
+  # What a copy of the fixture leaves out: a build and a break check's state.
+  SKIPPED = %w[_build .breaks].freeze
+
+  COPIES = []
+  SHARED = {}
+
+  # Runs `command` from `chdir` in its own process group, `stdin` written
+  # and closed, and kills and reaps the group at `timeout` seconds, or once
+  # its output ends. Returns the output and the leader's Process::Status.
+  def self.run_capped(command, chdir:, env: {}, stdin: "", timeout: 60)
+    Dir.mktmpdir("exunit_capped") do |scratch|
+      children = BreakCheck::Children.new(scratch)
+      process = BreakCheck::ServerProcess.new(root: chdir, children:)
+      begin
+        process.spawn([env, *command])
+        feed(process.stdin, stdin)
+        output = read(process, BreakCheck.clock + timeout)
+        [output, process.kill]
+      ensure
+        process.release
+        children.stop_all
+      end
+    end
+  end
+
+  def self.feed(stdin, text)
+    stdin.write(text) unless text.empty?
+    stdin.close
+  rescue Errno::EPIPE
+    nil
+  end
+
+  def self.read(process, deadline)
+    output = +""
+    while BreakCheck.clock < deadline && (line = process.next_line(deadline))
+      output << line
+    end
+    output
+  end
+
+  def self.require_elixir
+    output, = run_capped(["elixir", "-e", "IO.write System.version"], chdir: Dir.tmpdir)
+    abort ELIXIR_REQUIRED unless output.start_with?("1.20.")
+  rescue SystemCallError
+    abort ELIXIR_REQUIRED
+  end
+
+  # A new copy of the fixture, compiled for tests; removed at the end of the
+  # run, unless the caller removes it first.
+  def self.new_copy
+    root = Dir.mktmpdir("exunit_fixture")
+    COPIES << root
+    (Dir.children(FIXTURE) - SKIPPED).each { FileUtils.cp_r(File.join(FIXTURE, _1), root) }
+    output, status = run_capped(%w[mix compile], chdir: root, env: {"MIX_ENV" => "test"}, timeout: 120)
+    raise "the fixture does not compile (#{status}):\n#{output}" unless status.success?
+
+    root
+  end
+
+  def self.remove_copy(root)
+    COPIES.delete(root)
+    FileUtils.rm_rf(root)
+  end
+
+  # One copy per test class and kind, made when first asked for.
+  def self.shared_copy(test_class, kind) = SHARED[[test_class, kind]] ||= new_copy
+
+  require_elixir
+  Minitest.after_run { COPIES.dup.each { remove_copy(_1) } }
+
+  # The root of this test class's copy, made once. Each test starts its own
+  # server on it, and none writes under its `_build`.
+  def compiled_copy = ExunitHelper.shared_copy(self.class, :compiled)
+
+  # A copy for the block only, for a test that writes under `_build`. Its
+  # servers are stopped before it goes.
+  def fresh_copy
+    root = ExunitHelper.new_copy
+    yield root
+  ensure
+    if root
+      stop_servers(root)
+      ExunitHelper.remove_copy(root)
+    end
+  end
+
+  def run_capped(...) = ExunitHelper.run_capped(...)
+
+  # A TreeWorker on `root` whose executor is a started ServerExecutor.
+  # `env` is laid over the profile's and the server's own. A server that
+  # does not start fails the test with its reason and its command's output.
+  def server(root, profile: "exunit", env: {})
+    profile = load_profile(root, profile, env)
+    children = BreakCheck::Children.new(root)
+    executor = BreakCheck::ServerExecutor.new(profile:, root:, children:)
+    worker = BreakCheck::TreeWorker.new(root:, executor:, workspace: workspace(root))
+    (@servers ||= []) << [root, worker, children]
+    executor.start
+    worker
+  rescue BreakCheck::NotStarted => error
+    flunk not_started_message(error, profile, root)
+  end
+
+  def after_teardown
+    stop_servers
+    super
+  end
+
+  # The TestRun of the break on `worker`: swapped, then its tests run.
+  def broken_run(worker, brk) = worker.swap(brk) { worker.run(brk.tests, changed: [brk.file]) }
+
+  # The Outcome of the break's run. `profile` is a Profile or its name. A
+  # rerun is no verdict: it reads as inconclusive.
+  def verdict(worker, brk, profile)
+    profile = load_profile(worker.root, profile, {}) if profile.is_a?(String)
+    classify(profile, brk, broken_run(worker, brk))
+  end
+
+  def green(worker, tests) = worker.run(tests, changed: [])
+
+  # The cold Outcome of the break, on this class's cold copy.
+  def cold(brk, profile: "exunit", env: {})
+    with_cold_worker(profile, env) { |worker, loaded| classify(loaded, brk, broken_run(worker, brk)) }
+  end
+
+  # The cold TestRun of the break, for a test that reads its output.
+  def cold_broken_run(brk, profile: "exunit", env: {})
+    with_cold_worker(profile, env) { |worker, _| broken_run(worker, brk) }
+  end
+
+  # The cold TestRun of `tests` as they are.
+  def cold_green(tests, profile: "exunit", env: {})
+    with_cold_worker(profile, env) { |worker, _| green(worker, tests) }
+  end
+
+  def fixture_break(name, file:)
+    BreakCheck::Breaks.load(File.join(FIXTURE, file)).find { _1.name == name } || raise(KeyError, "no break #{name} in #{file}")
+  end
+
+  private
+
+  # The profile as .break-check.json holds it, `env` over its env and its
+  # server's.
+  def load_profile(root, name, env)
+    fields = BreakCheck::Profiles.read(root).first.fetch(name)
+    fields = fields.merge("env" => fields.fetch("env", {}).merge(env))
+    fields = fields.merge("server" => fields["server"].merge("env" => fields["server"].fetch("env", {}).merge(env))) if fields["server"]
+    BreakCheck::Profiles.build(name, fields, partition: nil)
+  end
+
+  def workspace(root) = BreakCheck::Workspace.new(root, out: StringIO.new)
+
+  def classify(profile, brk, run)
+    outcome = BreakCheck::Classification.call(profile, brk, run)
+    return outcome unless outcome == :infrastructure
+
+    BreakCheck::Outcome.new(brk:, result: :inconclusive, tests_failed: [], reason: "infrastructure")
+  end
+
+  def not_started_message(error, profile, root)
+    command_env, *command = profile.server.command.call
+    output, = ExunitHelper.run_capped(command, chdir: root, env: command_env)
+    "the server did not start (#{error.message}); `#{command.join(" ")}` printed:\n#{output}"
+  end
+
+  def with_cold_worker(name, env)
+    root = ExunitHelper.shared_copy(self.class, :cold)
+    profile = load_profile(root, name, env)
+    children = BreakCheck::Children.new(root)
+    worker = BreakCheck::TreeWorker.new(root:, executor: BreakCheck::ColdExecutor.new(profile:, root:, children:), workspace: workspace(root))
+    yield worker, profile
+  ensure
+    worker&.close
+    children&.stop_all
+  end
+
+  # Stops the servers this test started, those on `root` only when given.
+  def stop_servers(root = nil)
+    started, @servers = (@servers || []).partition { root.nil? || _1.first == root }
+    started.each do |_, worker, children|
+      worker.close
+      children.stop_all
+    end
+  end
+end

@@ -1,0 +1,11 @@
+[
+  {
+    "name": "extra module",
+    "file": "lib/break_fixture/calc.ex",
+    "from": "defmodule BreakFixture.Calc do",
+    "to": "defmodule BreakFixture.Extra, do: def(x, do: 1)\n\ndefmodule BreakFixture.Calc do",
+    "tests": [
+      "test/extra_test.exs"
+    ]
+  }
+]
