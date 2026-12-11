@@ -63,7 +63,9 @@ class StartTest < Minitest::Test
       ExunitHelper.settle(root)
       mix_exs = File.join(root, "mix.exs")
       options = "deps: [],\n      test_elixirc_options: [no_warn_undefined: [BreakFixture.Nope]]"
-      File.write(mix_exs, File.read(mix_exs).sub("deps: []", options))
+      project = File.read(mix_exs)
+      assert_includes project, "deps: []", "the fixture's mix.exs no longer holds the text this test patches"
+      File.write(mix_exs, project.sub("deps: []", options))
       File.write(File.join(root, "test/undefined_test.exs"), <<~EXS)
         defmodule BreakFixture.UndefinedTest do
           use ExUnit.Case, async: true
