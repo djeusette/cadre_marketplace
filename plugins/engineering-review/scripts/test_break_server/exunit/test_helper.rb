@@ -72,10 +72,11 @@ module ExunitHelper
     output
   end
 
-  # Mix sees a source as changed only when its mtime, to the second, is later
-  # than the second of its last compile, so a swap in that same second would
-  # leave the old beam in place. `touched` notes when a copy was last
-  # compiled or run; `settle` waits, only if it must, for a later second.
+  # Within the second of its last compile, mix sees a source as changed only
+  # when its size differs from the size it recorded then, which can be an
+  # earlier break's: a swap back to that size in that second leaves the old
+  # beam in place. `touched` notes when a copy was last compiled or run;
+  # `settle` waits, only if it must, for a later second.
   TOUCHED = {}
 
   def self.touched(root) = TOUCHED[root] = Time.now.to_i

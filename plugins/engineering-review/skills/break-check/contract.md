@@ -144,7 +144,7 @@ The runner's Minitest tests are in `scripts/test_break_check/`, against a stub t
 The ExUnit server's tests are in `scripts/test_break_server/exunit/`, apart from the runner's since they need Elixir 1.20, and `all.rb` there runs them. They run on copies of the Mix fixture in `scripts/test_break_server/fixtures/exunit/`, and compare the server's verdicts with cold runs':
 
 - `fixture_test.rb`: the fixture green cold, and each break's cold verdict;
-- `harness_test.rb`: a copy waits for a later second than its last compile before a break, since mix misses a swap made in that second;
+- `harness_test.rb`: a copy waits for a later second than its last compile before a break, since mix misses a swap made in that second that leaves the file the size mix recorded at that compile, an earlier break's size included;
 - `start_test.rb`: ready, a green and a red request, the project's `test_elixirc_options`, ExUnit's settings put back, EOF while it starts and between requests, `--warnings-as-errors`, an unknown argument or manifest shape, or a module that won't load, stopping it before ready;
 - `request_test.rb`: `0`, `1` with mix's compile banner, a test file that doesn't compile, `test/support`, an external resource, a path mix doesn't compile answered `cold`;
 - `restore_test.rb`: back to start after each break, an application's env a request set put back, the modules a break or a failed compile defined gone, a beam that won't load or was built from other code a death;
