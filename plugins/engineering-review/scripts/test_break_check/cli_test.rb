@@ -50,7 +50,7 @@ class CliTest < Minitest::Test
       code, out = cli([write_breaks([mode_break("fail"), brk(name: "b", file: "lib/b.ex", from: "alone_fails", to: "alone_fails_x", tests: ["test/b_test.exs"])])])
 
       assert_equal 2, code
-      assert_includes out, "test b_test (BTest)"
+      assert_includes out, "the tests are not green before their breaks (tree: test/b_test.exs):\ntest b_test (BTest)"
     end
   end
 
@@ -223,6 +223,26 @@ class CliTest < Minitest::Test
       assert_equal 0, code
       assert_equal [["short", ["big"]]], BreakCheck::Ledger.new(root).entries.map { [_1["profile"], _1["tests_failed"]] }
       assert_equal [0, "0 stale\n"], run_cli(["--stale"])
+    end
+  end
+
+  def test_a_replay_holds_its_partition_from_before_the_first_profile_to_after_the_last
+    parted = FakeProfile.fields.merge("env" => {"PART" => "{partition}"})
+    with_repo(FILES.merge(".break-check.json" => RepoHelper.settings({"p1" => parted, "p2" => parted}, default: "p1"))) do
+      run_cli([write_breaks([mode_break("fail")]), "--profile", "p1", "--partition", "1"])
+      run_cli([write_breaks([mode_break("fail", name: "b", file: "lib/b.ex")], "b.json"), "--profile", "p2", "--partition", "1"])
+      File.write("lib/a.ex", "mode=pass\n# edited\n")
+      File.write("lib/b.ex", "mode=pass\n# edited\n")
+      lock = File.join(Dir.pwd, ".breaks", "partitions", "1.lock")
+      free = []
+      probe = lambda do
+        File.open(lock, File::RDWR | File::CREAT) { free << _1.flock(File::LOCK_EX | File::LOCK_NB) }
+      end
+
+      code, = with_probe_before_each_profile(probe) { run_cli(["--stale", "--replay", "--partition", "1"]) }
+
+      assert_equal 0, code
+      assert_equal [false, false], free
     end
   end
 
@@ -412,9 +432,7 @@ class CliTest < Minitest::Test
     with_repo(FILES) do |root|
       write_breaks([mode_break("fail"), mode_break("hang", file: "lib/b.ex")])
       File.write(".break-check.json", RepoHelper.settings({"fake" => FakeProfile.fields(timeout: 60)}))
-      pid = Process.spawn(RbConfig.ruby, "-e", "require #{File.expand_path("../break_check.rb", __dir__).dump}; " \
-        "$stdout.sync = true; exit BreakCheck::CLI.run(['breaks.json', '--profile', 'fake'], out: $stdout)",
-        out: "out.txt", err: File::NULL)
+      pid = spawn_cli(["breaks.json"])
       wait_for { File.exist?(".hang-pid") }
       test_run = File.read(".hang-pid").to_i
 
@@ -433,6 +451,89 @@ class CliTest < Minitest::Test
     end
   end
 
+  def test_an_interrupt_while_the_server_starts_stops_its_group
+    with_repo(FILES.merge(".server_mode" => "never_ready", ".break-check.json" => server_settings(start_timeout: 300))) do |root|
+      write_breaks([mode_break("fail")])
+      pid = spawn_cli(["breaks.json"])
+      wait_for(seconds: 60) { File.size?(".server_pid") }
+      server = File.read(".server_pid").to_i
+
+      interrupt(pid)
+
+      assert group_gone?(server), "the server outlived the interrupted run"
+      refute File.exist?("#{root}/.breaks/child")
+      refute File.exist?(".cold_log"), "the run went on past the signal"
+    ensure
+      leave_nothing(pid, server)
+    end
+  end
+
+  # The fake server runs the hang itself: .hang-pid is the server's pid.
+  def test_an_interrupt_mid_chunk_leaves_no_held_proof
+    with_repo(FILES.merge(".break-check.json" => server_settings(timeout: 300))) do |root|
+      write_breaks([mode_break("fail"), mode_break("hang", file: "lib/b.ex")])
+      pid = spawn_cli(["breaks.json"])
+      wait_for(seconds: 60) { File.size?(".hang-pid") }
+      server = File.read(".hang-pid").to_i
+
+      interrupt(pid)
+
+      assert_empty BreakCheck::Ledger.new(root).entries
+      refute_includes File.read("out.txt"), "caught"
+      assert group_gone?(server), "the server outlived the interrupted run"
+      assert_equal ["mode=pass\n", "mode=pass\n"], [File.read("lib/a.ex"), File.read("lib/b.ex")]
+      assert_empty Dir["#{root}/.breaks/journal/*"]
+      refute File.exist?("#{root}/.breaks/child")
+    ensure
+      leave_nothing(pid, server)
+    end
+  end
+
+  def test_a_refusal_before_ready_exits_2
+    with_repo(FILES.merge(".server_mode" => "refuse", ".break-check.json" => server_settings)) do
+      code, out = cli([write_breaks([mode_break("fail")])])
+
+      assert_equal 2, code
+      assert_includes out, "Another mix test run is using this partition"
+      refute_includes out, "server didn't start"
+    end
+  end
+
+  def test_cold_runs_every_break_with_the_command
+    with_repo(FILES.merge(".break-check.json" => server_settings)) do
+      code, out = cli([write_breaks([mode_break("fail")]), "--cold"])
+
+      assert_equal 0, code
+      assert_includes out, "caught  mode fail"
+      refute File.exist?(".server_starts"), "a server started under --cold"
+      assert_equal ["pass", "fail"], File.readlines(".cold_log").map { _1.split.first }
+    end
+  end
+
+  def test_cold_replays_every_proof_with_the_command
+    with_repo(FILES.merge(".break-check.json" => server_settings)) do
+      cli([write_breaks([mode_break("fail")]), "--cold"])
+      File.write("lib/a.ex", "mode=pass\n# edited\n")
+
+      code, out = run_cli(["--stale", "--replay", "--cold"])
+
+      assert_equal 0, code
+      assert_includes out, "caught  mode fail"
+      refute File.exist?(".server_starts"), "a server started under --cold"
+    end
+  end
+
+  def test_cold_refuses_with_table_uncovered_or_plain_stale
+    with_repo(FILES) do
+      [["--table"], ["--uncovered", "HEAD"], ["--stale"]].each do |argv|
+        code, out = cli(argv + ["--cold"])
+
+        assert_equal 2, code, argv.inspect
+        assert_includes out, "--cold goes with a breaks file or --stale --replay", argv.inspect
+      end
+    end
+  end
+
   def test_table_and_stale_refuse_without_settings
     with_repo(FILES.except(".break-check.json")) do
       [["--table"], ["--stale"]].each do |argv|
@@ -447,6 +548,47 @@ class CliTest < Minitest::Test
   def test_with_one_profile_the_profile_may_be_left_out
     with_repo(FILES.merge(".break-check.json" => RepoHelper.settings({"fake" => FakeProfile.fields}))) do
       assert_equal 0, run_cli([write_breaks([mode_break("fail")])]).first
+    end
+  end
+
+  def test_a_run_with_a_partition_held_elsewhere_exits_2
+    parted = FakeProfile.fields.merge("env" => {"PART" => "{partition}"})
+    with_repo(FILES.merge(".break-check.json" => RepoHelper.settings({"parted" => parted}))) do
+      lock = File.join(Dir.pwd, ".breaks", "partitions", "7.lock")
+      hold = 'require "fileutils"; FileUtils.mkdir_p(File.dirname(ARGV[0])); f = File.open(ARGV[0], File::RDWR | File::CREAT); ' \
+        'f.flock(File::LOCK_EX); puts "held"; $stdout.flush; sleep'
+      IO.popen([RbConfig.ruby, "-e", hold, lock]) do |child|
+        assert_equal "held\n", child.gets
+
+        code, out = run_cli([write_breaks([mode_break("fail")]), "--partition", "7"])
+
+        assert_equal 2, code
+        assert_includes out, "partition 7 is held by another break check (#{lock})"
+        refute File.exist?(".invoked")
+      ensure
+        Process.kill("KILL", child.pid)
+      end
+    end
+  end
+
+  # Nothing left to break, nothing to claim: a partition held elsewhere
+  # stops no run whose every break is proven.
+  def test_an_all_proven_run_claims_no_partition
+    parted = FakeProfile.fields.merge("env" => {"PART" => "{partition}"})
+    with_repo(FILES.merge(".break-check.json" => RepoHelper.settings({"parted" => parted}))) do
+      breaks = write_breaks([mode_break("fail")])
+      assert_equal 0, run_cli([breaks, "--partition", "7"]).first
+      lock = File.join(Dir.pwd, ".breaks", "partitions", "7.lock")
+      hold = 'f = File.open(ARGV[0], File::RDWR | File::CREAT); f.flock(File::LOCK_EX); puts "held"; $stdout.flush; sleep'
+      IO.popen([RbConfig.ruby, "-e", hold, lock]) do |child|
+        assert_equal "held\n", child.gets
+
+        code, out = run_cli([breaks, "--partition", "7"])
+
+        assert_equal [0, "proven  mode fail  (fresh in the ledger)\n1 caught, 0 not caught, 0 doesn't compile, 0 inconclusive\n"], [code, out]
+      ensure
+        Process.kill("KILL", child.pid)
+      end
     end
   end
 
@@ -484,11 +626,63 @@ class CliTest < Minitest::Test
     Open3.capture2(RbConfig.ruby, "-W0", "-e", script, err: File::NULL)
   end
 
+  # Calls `probe` as each replayed proof becomes a break, which is before
+  # its profile's run claims anything for itself. Ledger.to_break is put
+  # back when the block ends.
+  def with_probe_before_each_profile(probe)
+    original = BreakCheck::Ledger.method(:to_break)
+    BreakCheck::Ledger.define_singleton_method(:to_break) do |entry|
+      probe.call
+      original.call(entry)
+    end
+    yield
+  ensure
+    BreakCheck::Ledger.define_singleton_method(:to_break, original)
+  end
+
   # Two fake profiles that name a failing test differently: `fake` as
   # `test big (ATest)`, `short` as `big`.
   def two_fakes(default:)
     short = FakeProfile.fields.merge("failing_test" => '^\s+\d+\) test (.+) \([\w.]+\)$')
     RepoHelper.settings({"fake" => FakeProfile.fields, "short" => short}, default:)
+  end
+
+  # A .break-check.json whose one profile, `fake`, has the fake server.
+  def server_settings(**fields) = RepoHelper.settings({"fake" => FakeProfile.fields(server: true, **fields)})
+
+  # The CLI with the fake test command in a child process, printing to
+  # out.txt, so a signal reaches it as it reaches a person's run.
+  def spawn_cli(argv)
+    Process.spawn(RbConfig.ruby, "-e", "require #{File.expand_path("../break_check.rb", __dir__).dump}; " \
+      "$stdout.sync = true; exit BreakCheck::CLI.run(#{(argv + ["--profile", "fake"]).inspect}, out: $stdout)",
+      out: "out.txt", err: File::NULL)
+  end
+
+  # TERMs the child CLI and reaps it: it ends within a second or so of the
+  # signal, so 20 s is ample even under load, and a run that ignores the
+  # signal fails fast.
+  def interrupt(pid)
+    Process.kill("TERM", pid)
+    # wait_for asks once more after the wait: a pid reaped twice is ECHILD.
+    reaped = nil
+    wait_for(seconds: 20) { reaped ||= Process.wait(pid, Process::WNOHANG) }
+  end
+
+  # Kills what a failed test left behind: the child CLI, unless it was
+  # reaped already (its pid may be another process's now), and the
+  # server's group, read from .server_pid when the test never got it: the
+  # CLI may have spawned it after the test gave up waiting.
+  def leave_nothing(pid, group)
+    begin
+      Process.kill("KILL", pid) if pid && !Process.wait(pid, Process::WNOHANG)
+      Process.wait(pid) if pid
+    rescue Errno::ECHILD, Errno::ESRCH
+      nil
+    end
+    group ||= File.read(".server_pid").to_i if File.size?(".server_pid")
+    Process.kill("KILL", -group) if group&.positive? && !group_gone?(group)
+  rescue Errno::ESRCH, Errno::EPERM
+    nil
   end
 
   # The CLI with the fake test command; returns [exit code, everything printed].

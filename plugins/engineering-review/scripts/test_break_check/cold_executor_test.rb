@@ -74,6 +74,18 @@ class ColdExecutorTest < Minitest::Test
     end
   end
 
+  # One string is one program's path, never a shell line: the same as a
+  # server's command.
+  def test_a_command_of_one_string_runs_without_a_shell
+    with_repo(fake_files("pass")) do
+      profile = BreakCheck::Profiles.build("one", FakeProfile.fields.merge("command" => ["#{RbConfig.ruby} #{FakeProfile::FAKE}", "{files}"]), partition: nil)
+      executor = BreakCheck::ColdExecutor.new(profile:, root: Dir.pwd, children:)
+
+      assert_raises(Errno::ENOENT) { executor.run([], changed: []) }
+      refute File.exist?(".invoked"), "a shell ran the command"
+    end
+  end
+
   private
 
   def make_executor(timeout:) = BreakCheck::ColdExecutor.new(profile: FakeProfile.call(timeout:), root: Dir.pwd, children:)

@@ -5,6 +5,10 @@ module BreakCheck
   # An executor that could not get ready; the message is the reason.
   class NotStarted < Error; end
 
+  # The tests refuse to run, a partition is held elsewhere, or the tests are
+  # not green before their breaks: the command stops, exit 2.
+  class Refused < Error; end
+
   # How a test run happens. Every executor includes this module and answers:
   #
   # - `start` → self, ready to take runs; raises NotStarted with the reason,

@@ -9,6 +9,8 @@ require_relative "executor"
 require_relative "ledger"
 require_relative "profile"
 require_relative "run"
+require_relative "server_executor"
+require_relative "server_process"
 require_relative "test_run"
 require_relative "uncovered"
 require_relative "workspace"
@@ -18,12 +20,13 @@ module BreakCheck
     COMMANDS = %i[breaks stale uncovered table].freeze
 
     BANNER = <<~TEXT
-      Usage: ruby break_check.rb BREAKS.json [--partition N]                  break each branch, record what is caught
-             ruby break_check.rb --stale [--replay [--partition N]]            list stale proofs, or rerun them
+      Usage: ruby break_check.rb BREAKS.json [--partition N] [--cold]         break each branch, record what is caught
+             ruby break_check.rb --stale [--replay [--partition N] [--cold]]   list stale proofs, or rerun them
              ruby break_check.rb --uncovered BASE                              changed lines since BASE with no fresh proof
              ruby break_check.rb --table [BASE]                                the fresh proofs as the PR's table: with BASE, only the change's since BASE
       Run from the repository root; profiles come from its .break-check.json.
       --profile NAME picks one other than its default; a replay uses each proof's own.
+      --cold runs every break with the profile's command, even when it has a server.
     TEXT
 
     # Prints as it goes, so a run killed midway still shows its results.
@@ -44,10 +47,11 @@ module BreakCheck
     def self.parse(argv)
       options = {}
       rest = OptionParser.new(BANNER) do |parser|
-        parser.on("--partition N", Integer, "the N that {partition} becomes; required to run tests with a profile whose command or env names {partition}") { options[:partition] = _1 }
+        parser.on("--partition N", Integer, "the N that {partition} becomes in the profile's and its server's command and env; required to run tests with a profile that names {partition} in any of them") { options[:partition] = _1 }
         parser.on("--profile NAME", "picks a profile of .break-check.json other than its default") { options[:profile] = _1 }
         parser.on("--stale") { options[:stale] = true }
         parser.on("--replay") { options[:replay] = true }
+        parser.on("--cold") { options[:cold] = true }
         parser.on("--table [BASE]") do
           options[:table] = true
           options[:base] = _1
@@ -57,6 +61,7 @@ module BreakCheck
       raise Usage, "one breaks file at a time" if rest.size > 1
       raise Usage, "--replay goes with --stale" if options[:replay] && !options[:stale]
       raise Usage, "--replay replays each proof with its own profile: leave out --profile" if options[:replay] && options[:profile]
+      raise Usage, "--cold goes with a breaks file or --stale --replay" if options[:cold] && !(rest.first || options[:replay])
 
       options.merge(breaks: rest.first).tap do |parsed|
         raise Usage, "one command at a time" if COMMANDS.count { parsed[_1] } > 1
@@ -67,7 +72,7 @@ module BreakCheck
     # repository's root never reads as an all-clear.
     def self.dispatch(options, out)
       raise Usage, BANNER unless COMMANDS.any? { options[_1] }
-      return replay(options[:partition], out) if options[:stale] && options[:replay]
+      return replay(options[:partition], options[:cold], out) if options[:stale] && options[:replay]
 
       profile = Profiles.load(Dir.pwd, name: options[:profile], partition: options[:partition])
       ledger = Ledger.new(Dir.pwd)
@@ -82,22 +87,24 @@ module BreakCheck
       elsif options[:stale]
         workspace.lock_and_recover { print_stale(ledger.stale, out) }
       else
-        exit_code(Run.new(profile:, out:).call(Breaks.load(options[:breaks])))
+        exit_code(Run.new(profile:, out:, cold: options[:cold]).call(Breaks.load(options[:breaks])))
       end
     end
 
     # Gone proofs are named first and dropped only once the replay has run,
     # so a replay that cannot run loses nothing. Their branches show up
     # again in --uncovered. Each proof replays with the profile that made
-    # it, or the default when it names none.
-    def self.replay(partition, out)
+    # it, or the default when it names none; `cold` as Run takes it.
+    def self.replay(partition, cold, out)
       profiles, default = Profiles.load_all(Dir.pwd, partition:)
       ledger = Ledger.new(Dir.pwd)
       workspace = Workspace.new(Dir.pwd, out:)
       stale = workspace.lock_and_recover { ledger.stale }
       stale[:gone].each { out.puts "gone #{_1["file"]}:#{_1["line"]} #{_1["name"]}" }
       groups = by_profile(stale[:replayable], profiles, default)
-      outcomes = groups.flat_map { |profile, entries| Run.new(profile:, out:).call(entries.map { Ledger.to_break(_1) }) }
+      outcomes = PartitionClaims.claim(Dir.pwd, groups.keys.filter_map(&:partition)) do
+        groups.flat_map { |profile, entries| Run.new(profile:, out:, partitions: [], cold:).call(entries.map { Ledger.to_break(_1) }) }
+      end
       return exit_code(outcomes) if stale[:gone].empty?
 
       workspace.lock_and_recover { ledger.drop(stale[:gone]) }

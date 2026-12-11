@@ -1,6 +1,7 @@
 require_relative "test_helper"
 require_relative "../break_check"
 require_relative "fake_profile"
+require_relative "fake_tests"
 require "digest"
 require "stringio"
 
@@ -221,6 +222,27 @@ class RunTest < Minitest::Test
     end
   end
 
+  # A worker puts back what a killed run left in it: the tree's restores
+  # are its worker's, announced once.
+  def test_a_leftover_journal_is_restored_through_the_worker
+    with_repo(FILES) do |root|
+      write("#{root}/.breaks/journal/1.json",
+        JSON.generate(path: "lib/a.ex", content: "mode=pass\n", broken: Digest::SHA256.hexdigest("mode=garbage\n")))
+      File.write("lib/a.ex", "mode=garbage\n")
+      prepare = BreakCheck::TreeWorker.instance_method(:prepare)
+      prepared = []
+      BreakCheck::TreeWorker.define_method(:prepare) { prepare.bind_call(self).tap { prepared << _1 } }
+
+      out = StringIO.new
+      run_breaks([mode_break("fail")], out:)
+
+      assert_equal [["lib/a.ex"]], prepared
+      assert_equal 1, out.string.scan("RESTORED lib/a.ex FROM A KILLED RUN").size
+    ensure
+      BreakCheck::TreeWorker.define_method(:prepare, prepare) if prepare
+    end
+  end
+
   def test_a_ledger_line_is_written_before_the_next_break_starts
     with_repo(FILES) do
       outcomes = run_breaks([mode_break("fail"), mode_break("count_ledger", file: "lib/b.ex")])
@@ -229,9 +251,72 @@ class RunTest < Minitest::Test
     end
   end
 
+  def test_an_all_proven_run_starts_no_server
+    with_repo(FILES) do
+      run_breaks([mode_break("fail")], server: true)
+      File.delete(".server_starts")
+
+      run_breaks([mode_break("fail")], server: true)
+
+      refute File.exist?(".server_starts"), "a run with nothing to break started a server"
+    end
+  end
+
+  # The run stops its servers itself: the backstop here stops nothing.
+  def test_a_server_a_run_started_is_gone_when_it_returns
+    with_repo(FILES) do
+      children = Class.new(BreakCheck::Children) { def stop_all = nil }.new(Dir.pwd)
+
+      BreakCheck::Run.new(profile: FakeProfile.call(server: true), out: StringIO.new, children:).call([mode_break("fail")])
+
+      assert_equal "false", FakeTests.server_state, "the server outlived the run"
+    ensure
+      kill_server
+    end
+  end
+
+  def test_a_server_a_refused_run_started_is_gone_when_it_returns
+    with_repo(FILES.merge("test/b_test.exs" => "test", "lib/b.ex" => "mode=pass\nalone_fails\n")) do
+      children = Class.new(BreakCheck::Children) { def stop_all = nil }.new(Dir.pwd)
+      breaks = [mode_break("fail"), brk(name: "b", file: "lib/b.ex", from: "alone_fails", to: "alone_fails_x", tests: ["test/b_test.exs"])]
+      run = BreakCheck::Run.new(profile: FakeProfile.call(server: true), out: StringIO.new, children:)
+
+      assert_raises(BreakCheck::Refused) { run.call(breaks) }
+      assert_equal "false", FakeTests.server_state, "the server outlived the refused run"
+    ensure
+      kill_server
+    end
+  end
+
+  # The fake server's run locks lib/a.ex, so its restore fails mid-chunk,
+  # with the server still up.
+  def test_a_server_a_run_that_fails_a_restore_started_is_gone_when_it_raises
+    with_repo(FILES) do
+      children = Class.new(BreakCheck::Children) { def stop_all = nil }.new(Dir.pwd)
+      run = BreakCheck::Run.new(profile: FakeProfile.call(server: true), out: StringIO.new, children:)
+
+      assert_raises(BreakCheck::RestoreFailed) { run.call([mode_break("lock_file")]) }
+      assert_equal "false", FakeTests.server_state, "the server outlived the failed restore"
+    ensure
+      File.chmod(0o644, "lib/a.ex")
+      kill_server
+    end
+  end
+
   private
 
-  def run_breaks(breaks, out: StringIO.new, timeout: 10)
-    BreakCheck::Run.new(profile: FakeProfile.call(timeout:), out:).call(breaks)
+  def run_breaks(breaks, out: StringIO.new, timeout: 10, server: false)
+    BreakCheck::Run.new(profile: FakeProfile.call(server:, timeout:), out:).call(breaks)
+  end
+
+  # Kills the fake server a test left, if any, and reaps it.
+  def kill_server
+    return unless File.exist?(".server_pid")
+
+    pid = File.read(".server_pid").to_i
+    Process.kill("-KILL", pid)
+    Process.wait(pid)
+  rescue Errno::ESRCH, Errno::EPERM, Errno::ECHILD
+    nil
   end
 end

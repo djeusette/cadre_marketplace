@@ -2114,6 +2114,38 @@ class BreakCheckTest(unittest.TestCase):
         self.assertNotIn("known gaps", skill.lower())
         self.assertNotIn("known gaps", contract.lower())
 
+    def test_break_check_docs_describe_server_mode(self):
+        skill = self.read("skills/break-check/SKILL.md")
+        contract = self.read("skills/break-check/contract.md")
+        server = self.read("skills/break-check/server.md")
+
+        once = "and again after a death, a timeout, or a baseline or closing run that doesn't pass"
+        for text in ("`--cold`", "[server.md](server.md)", "`server didn't start (<reason>): running cold`", "by hand",
+                     "`partition <N> is held by another break check (<lock path>)`", "tests red before their breaks", once):
+            self.assertIn(text, skill)
+        self.assertNotIn("tests red before any break", skill)
+        self.assertEqual(1, skill.count("is held by another break check"))
+        self.assertIn("\n## The protocol\n", contract)
+        self.assertIn("- [The protocol](#the-protocol)", contract)
+        for text in ("| `server` |", "`{scripts}`", "`@@break-check ready`", "`@@break-check done <id> <status>`", "closing green run", "cold queue",
+                     "`the tests are not green before their breaks (<worker label>: <test files, comma-separated>):`",
+                     "`<git common dir>/break-check/partitions/<N>.lock`", "`partition_claims.rb`", "`server_executor.rb`", "`server_process.rb`",
+                     "`scripts/test_break_server/kit.rb`", "[server.md](server.md)", "the profile's `env` with the server's own on top",
+                     "before the first profile's lock and checks", "a server running under the profile's `env` with its own on top",
+                     "beside the Minitest fixture the end-to-end test copies", "starts no server and claims no partition",
+                     "whose cold baseline decides, and replaces the server, with no death", once):
+            self.assertIn(text, contract)
+        self.assertNotIn("gives the run no server", contract)
+        for text in ("[contract.md](contract.md#the-protocol)", "[contract.md's `.break-check.json`](contract.md#break-checkjson)", "step 4", "step 6",
+                     "kit.rb --root", "`kit.json`", "on a copy", "at the path the fixture's `.break-check.json` names", "pick an N", "by hand",
+                     "`@@break-check ready`", "EOF", once):
+            self.assertIn(text, server)
+        for restated in ("every test passed", "a red closing green run", "would merge into the done line"):
+            self.assertNotIn(restated, server)
+        for doc in (skill, contract, server):
+            for later in ("--jobs", "`parallel`", "worker_owned", "never reaches"):
+                self.assertNotIn(later, doc)
+
     def test_ep_g4_requires_a_proof_per_branch_and_points_to_break_check(self):
         principles = self.read("skills/engineering-principles/SKILL.md")
         rule = next(line for line in principles.splitlines() if line.startswith("- **EP-G4** — "))

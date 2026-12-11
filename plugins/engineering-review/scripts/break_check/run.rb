@@ -2,8 +2,10 @@ require_relative "breaks"
 require_relative "children"
 require_relative "cold_executor"
 require_relative "ledger"
+require_relative "partition_claims"
 require_relative "profile"
 require_relative "scheduler"
+require_relative "server_executor"
 require_relative "tree_worker"
 require_relative "workspace"
 
@@ -11,20 +13,26 @@ module BreakCheck
   # Checks the breaks, skips those with a fresh proof, hands the rest to a
   # scheduler and sums the outcomes up.
   class Run
-    def initialize(profile:, out: $stdout, children: Children.new(Dir.pwd))
+    # `partitions` are the ones this run claims; a caller that already
+    # holds them (a replay of several profiles) passes none. `cold` runs
+    # every break with the profile's command, server or not.
+    def initialize(profile:, out: $stdout, children: Children.new(Dir.pwd), partitions: [profile.partition].compact, cold: false)
       @out = out
       @root = Dir.pwd
       @workspace = Workspace.new(@root, out:)
       @ledger = Ledger.new(@root)
       @children = children
-      executor = ColdExecutor.new(profile:, root: @root, children: @children).start
-      worker = TreeWorker.new(root: @root, executor:, workspace: @workspace)
-      @scheduler = Scheduler.new(profile:, workers: [worker], ledger: @ledger, out:)
+      @profile = profile
+      @workers = [TreeWorker.new(root: @root, executor: cold_executor(@root).start, workspace: @workspace)]
+      @partitions = partitions
+      make_server = !cold && profile.server && ->(worker) { ServerExecutor.new(profile:, root: worker.root, children:) }
+      @scheduler = Scheduler.new(profile:, workers: @workers, ledger: @ledger, out:,
+        make_cold: ->(worker) { cold_executor(worker.root) }, make_server:)
     end
 
     def call(breaks)
       with_traps do
-        @workspace.lock_and_recover do
+        @workspace.lock_and_recover(recovery: -> { @workers.flat_map(&:prepare) }) do
           problems = Breaks.problems(breaks, root: @root) + @ledger.name_conflicts(breaks)
           raise Refused, problems.join("\n") if problems.any?
 
@@ -45,9 +53,24 @@ module BreakCheck
     # scheduler. The outcomes come back in the breaks order.
     def outcomes(breaks)
       skipped = breaks.filter_map { |brk| (proof = @ledger.proof(brk)) && [brk, proven(brk, proof)] }.to_h
-      ran = @scheduler.call(breaks - skipped.keys).to_h { |outcome| [outcome.brk, outcome] }
+      ran = scheduled(breaks - skipped.keys).to_h { |outcome| [outcome.brk, outcome] }
       breaks.map { |brk| skipped.fetch(brk) { ran.fetch(brk) } }
     end
+
+    # The breaks' outcomes, run under the run's partitions; with no break
+    # left to run, none is claimed.
+    def scheduled(breaks)
+      return [] if breaks.empty?
+
+      PartitionClaims.claim(@root, @partitions) do
+        @scheduler.call(breaks)
+      ensure
+        # Every server stops while its partition is still claimed.
+        @workers.each(&:close)
+      end
+    end
+
+    def cold_executor(root) = ColdExecutor.new(profile: @profile, root:, children: @children)
 
     def proven(brk, proof)
       @out.puts "proven  #{brk.name}  (fresh in the ledger)"

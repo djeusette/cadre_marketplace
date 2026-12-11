@@ -77,6 +77,22 @@ class ChildrenTest < Minitest::Test
     end
   end
 
+  def test_kill_stops_the_group_at_once_and_answers_the_leaders_status
+    with_repo do |root|
+      children = BreakCheck::Children.new(root)
+      group = spawn_ruby('trap("TERM", "IGNORE")')
+      children.add(group)
+
+      status = children.kill(group)
+
+      assert_equal Signal.list["KILL"], status.termsig
+      assert group_gone?(group), "the killed group is still there"
+      assert_empty children.pids
+    ensure
+      kill_group(group) if group
+    end
+  end
+
   # A pid that leads no group (ESRCH) and is not this process's child
   # (ECHILD), the way a pid already reaped answers. It is alive and the
   # test's own, so no reused pid is ever signalled.

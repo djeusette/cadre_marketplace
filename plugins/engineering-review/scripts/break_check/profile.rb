@@ -10,10 +10,17 @@ module BreakCheck
   # first group; `noise` matches changed lines that hold no branch; a doc
   # block runs from a `doc_open` line to the next `doc_close` line.
   Profile = Data.define(:name, :command, :failing_test, :compile_error, :infrastructure, :refusal, :timeout,
-    :watched, :noise, :doc_open, :doc_close)
+    :watched, :noise, :doc_open, :doc_close, :partition, :server)
+
+  # A warm test server: `command` is a lambda of no arguments giving
+  # `[env, *argv]`; it must be ready within `start_timeout` seconds.
+  ServerSettings = Data.define(:command, :start_timeout)
 
   module Profiles
     SETTINGS = ".break-check.json"
+
+    # The runner's scripts folder, which `{scripts}` stands for.
+    SCRIPTS = File.expand_path("..", __dir__)
 
     # Checks every profile in the file, so a broken one shows before it is
     # picked; the partition goes to the chosen one only.
@@ -59,7 +66,8 @@ module BreakCheck
     end
 
     REQUIRED = %w[command failing_test compile_error timeout watched noise].freeze
-    OPTIONAL = %w[env infrastructure refusal doc_open doc_close].freeze
+    OPTIONAL = %w[env infrastructure refusal doc_open doc_close server].freeze
+    SERVER_KEYS = %w[command env start_timeout].freeze
     PATTERNS = %w[failing_test compile_error infrastructure refusal noise doc_open doc_close].freeze
 
     # A profile's fields as .break-check.json holds them, checked.
@@ -70,7 +78,11 @@ module BreakCheck
       refuse(name, "failing_test needs a group that captures the test's name") if groups(patterns[:failing_test]).zero?
       refuse(name, "doc_open and doc_close come together") if patterns[:doc_open].nil? != patterns[:doc_close].nil?
 
-      Profile.new(name:, command: command(name, fields, partition), timeout: fields["timeout"], watched: fields["watched"], **patterns)
+      takes = takes_partition?(fields)
+      raise Usage, "#{SETTINGS}: profile #{name} takes no --partition" if partition && !takes
+
+      Profile.new(name:, command: command(name, fields, takes, partition), timeout: fields["timeout"], watched: fields["watched"],
+        partition:, server: server(name, fields, takes, partition), **patterns)
     end
 
     def self.check_keys(name, fields)
@@ -81,40 +93,73 @@ module BreakCheck
       refuse(name, "unknown key #{unknown.join(", ")}") if unknown.any?
     end
 
-    # `{files}` stands alone after the program: a command of one string
-    # would run through the shell.
+    # `{files}` stands alone after the program: each test file becomes one
+    # whole argument, and the program is always the profile's own, never a
+    # test file.
     def self.check_values(name, fields)
       command = fields["command"]
       unless strings?(command) && command.count("{files}") == 1 && command.first != "{files}"
         refuse(name, "command must be a list of strings holding {files} once, as a whole argument after the program")
       end
-      env = fields.fetch("env", {})
-      refuse(name, "env must map names to strings") unless env.is_a?(Hash) && env.values.all?(String)
+      check_env(name, "env", fields.fetch("env", {}))
       timeout = fields["timeout"]
       refuse(name, "timeout must be a positive number of seconds") unless timeout.is_a?(Numeric) && timeout.positive?
       refuse(name, "watched must be a list of paths") unless strings?(fields["watched"]) && fields["watched"].any?
+      check_server(name, fields["server"]) if fields.key?("server")
+    end
+
+    def self.check_server(name, server)
+      refuse(name, "server must be an object") unless server.is_a?(Hash)
+      unknown = (server.keys - SERVER_KEYS).first
+      refuse(name, "server.#{unknown} is not a known key") if unknown
+      command = server["command"]
+      unless strings?(command) && command.any? && command.none? { _1.include?("{files}") }
+        refuse(name, "server.command must be a non-empty list of strings without {files}")
+      end
+      check_env(name, "server.env", server.fetch("env", {}))
+      timeout = server["start_timeout"]
+      refuse(name, "server.start_timeout must be a positive number of seconds") unless timeout.is_a?(Numeric) && timeout.positive?
+    end
+
+    def self.check_env(name, label, env)
+      refuse(name, "#{label} must map names to strings") unless env.is_a?(Hash) && env.values.all?(String)
     end
 
     def self.strings?(value) = value.is_a?(Array) && value.all?(String)
 
     # The partition is checked when a test runs, so commands that run none
-    # (--uncovered, a replay with nothing stale) need no --partition.
-    def self.command(name, fields, partition)
+    # (--uncovered, a replay with nothing stale) need no --partition. The
+    # replacements go in blocks: a path or value holding `\0` is not a
+    # back-reference.
+    def self.command(name, fields, takes, partition)
       env = fields.fetch("env", {})
       argv = fields["command"]
-      takes_partition = takes_partition?(fields)
-      raise Usage, "#{SETTINGS}: profile #{name} takes no --partition" if partition && !takes_partition
 
       lambda do |files|
-        raise Usage, "--partition N is required to run tests with #{name}" if takes_partition && !partition
+        raise Usage, "--partition N is required to run tests with #{name}" if takes && !partition
 
-        fill = ->(text) { text.gsub("{partition}", partition.to_s) }
+        fill = ->(text) { text.gsub("{partition}") { partition.to_s }.gsub("{scripts}") { SCRIPTS } }
         [env.transform_values(&fill), *argv.flat_map { _1 == "{files}" ? files : [fill.call(_1)] }]
       end
     end
 
+    # Nil when the profile names no server: a server takes no file list. It
+    # prints what the cold command prints, so it runs under the profile's
+    # env, its own keys on top.
+    def self.server(name, fields, takes, partition)
+      server = fields["server"]
+      return unless server
+
+      env = fields.fetch("env", {}).merge(server.fetch("env", {}))
+      run = command(name, server.merge("env" => env), takes, partition)
+      ServerSettings.new(command: -> { run.call([]) }, start_timeout: server["start_timeout"])
+    end
+
     # Only for fields `check_values` has passed.
-    def self.takes_partition?(fields) = [*fields["command"], *fields.fetch("env", {}).values].any? { _1.include?("{partition}") }
+    def self.takes_partition?(fields)
+      server = fields.fetch("server", {})
+      [*fields["command"], *fields.fetch("env", {}).values, *server["command"], *server.fetch("env", {}).values].any? { _1.include?("{partition}") }
+    end
 
     # Flags go inline, as in `(?m)`.
     def self.pattern(name, key, source)

@@ -7,7 +7,7 @@
       "failing_test": "^\\s+\\d+\\) (?:Failure|Error):\\n(\\S+#test_\\w+)",
       "compile_error": "SyntaxError",
       "timeout": 120,
-      "watched": ["plugins/engineering-review/scripts/break_check.rb", "plugins/engineering-review/scripts/break_check", "script", "plugins/cadre/skills/cadre/design_link.rb", "plugins/cadre/skills/cadre/skills_table.rb"],
+      "watched": ["plugins/engineering-review/scripts/break_check.rb", "plugins/engineering-review/scripts/break_check", "plugins/engineering-review/scripts/test_break_server/kit.rb", "script", "plugins/cadre/skills/cadre/design_link.rb", "plugins/cadre/skills/cadre/skills_table.rb"],
       "noise": "\\A\\s*(?:#(?!\\{).*|end|\\)|\\]|\\}|)\\s*\\z"
     },
     "unittest": {

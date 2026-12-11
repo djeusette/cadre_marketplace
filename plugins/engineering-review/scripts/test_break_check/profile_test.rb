@@ -211,6 +211,105 @@ class ProfileTest < Minitest::Test
     assert_equal [{}, "ruby", "-e", "ARGV.each { require File.expand_path(_1) }", "t.rb"], build(MINITEST).command.call(["t.rb"])
   end
 
+  SERVER = {"command" => ["ruby", "{scripts}/s.rb"], "env" => {"P" => "{partition}"}, "start_timeout" => 5}.freeze
+
+  def test_a_server_is_built_with_its_partition_and_scripts
+    profile = build(MINITEST.merge("server" => SERVER), partition: 7)
+
+    assert_equal [{"P" => "7"}, "ruby", "#{BreakCheck::Profiles::SCRIPTS}/s.rb"], profile.server.command.call
+    assert_equal 5, profile.server.start_timeout
+    assert_equal 7, profile.partition
+  end
+
+  # A server prints what the cold command prints, so it runs under the
+  # profile's env, its own keys on top.
+  def test_a_servers_env_is_the_profiles_with_its_own_on_top
+    fields = MINITEST.merge("env" => {"SEED" => "0", "P" => "profile {partition}"}, "server" => SERVER)
+
+    assert_equal [{"SEED" => "0", "P" => "7"}, "ruby", "#{BreakCheck::Profiles::SCRIPTS}/s.rb"], build(fields, partition: 7).server.command.call
+  end
+
+  def test_a_server_without_env_runs_under_the_profiles
+    fields = MINITEST.merge("env" => {"SEED" => "0", "S" => "{scripts}"}, "server" => SERVER.except("env"))
+
+    assert_equal [{"SEED" => "0", "S" => BreakCheck::Profiles::SCRIPTS}, "ruby", "#{BreakCheck::Profiles::SCRIPTS}/s.rb"], build(fields).server.command.call
+  end
+
+  def test_a_partition_named_only_by_the_server_is_taken
+    fields = MINITEST.merge("server" => SERVER)
+
+    assert_equal 7, build(fields, partition: 7).partition
+    error = assert_raises(BreakCheck::Usage) { build(fields).server.command.call }
+    assert_equal "--partition N is required to run tests with p", error.message
+  end
+
+  def test_a_partition_named_only_by_the_servers_command_is_taken
+    fields = MINITEST.merge("server" => SERVER.merge("command" => ["ruby", "--part={partition}"]).except("env"))
+
+    assert_equal [{}, "ruby", "--part=7"], build(fields, partition: 7).server.command.call
+    assert_equal "profile p takes no --partition", refusal(MINITEST.merge("server" => SERVER.merge("command" => ["ruby"]).except("env")), partition: 7)
+  end
+
+  def test_scripts_fills_the_profiles_own_command
+    fields = MINITEST.merge("command" => ["ruby", "{scripts}/x.rb", "{files}"], "env" => {"S" => "{scripts}"})
+
+    assert_equal [{"S" => BreakCheck::Profiles::SCRIPTS}, "ruby", "#{BreakCheck::Profiles::SCRIPTS}/x.rb", "t.rb"], build(fields).command.call(["t.rb"])
+  end
+
+  def test_a_scripts_path_holding_backslashes_is_kept_as_it_is
+    original = BreakCheck::Profiles::SCRIPTS
+    path = "C:\\x\\0\\\\1"
+    BreakCheck::Profiles.send(:remove_const, :SCRIPTS)
+    BreakCheck::Profiles.const_set(:SCRIPTS, path)
+    fields = MINITEST.merge("server" => SERVER)
+
+    assert_equal [{"P" => "7"}, "ruby", "#{path}/s.rb"], build(fields, partition: 7).server.command.call
+  ensure
+    BreakCheck::Profiles.send(:remove_const, :SCRIPTS)
+    BreakCheck::Profiles.const_set(:SCRIPTS, original)
+  end
+
+  def test_a_server_without_command_refuses
+    assert_equal "profile p: server.command must be a non-empty list of strings without {files}", refusal(MINITEST.merge("server" => SERVER.except("command")))
+  end
+
+  def test_a_server_command_holding_files_refuses
+    [["ruby", "{files}"], ["ruby", "--in={files}"], [], "ruby", ["ruby", 1]].each do |command|
+      assert_equal "profile p: server.command must be a non-empty list of strings without {files}", refusal(MINITEST.merge("server" => SERVER.merge("command" => command))), command.inspect
+    end
+  end
+
+  def test_a_server_env_maps_names_to_strings
+    assert_equal "profile p: server.env must map names to strings", refusal(MINITEST.merge("server" => SERVER.merge("env" => {"P" => 1})))
+  end
+
+  def test_a_server_without_a_positive_start_timeout_refuses
+    [nil, 0, -1, "5"].each do |timeout|
+      server = SERVER.merge("start_timeout" => timeout)
+      assert_equal "profile p: server.start_timeout must be a positive number of seconds", refusal(MINITEST.merge("server" => server)), timeout.inspect
+    end
+    assert_equal "profile p: server.start_timeout must be a positive number of seconds", refusal(MINITEST.merge("server" => SERVER.except("start_timeout")))
+  end
+
+  def test_a_server_with_an_unknown_key_refuses
+    assert_equal "profile p: server.port is not a known key", refusal(MINITEST.merge("server" => SERVER.merge("port" => 1)))
+  end
+
+  def test_the_first_of_two_unknown_server_keys_is_named
+    assert_equal "profile p: server.port is not a known key", refusal(MINITEST.merge("server" => SERVER.merge("port" => 1, "retries" => 2)))
+  end
+
+  def test_a_server_that_is_not_an_object_refuses
+    assert_equal "profile p: server must be an object", refusal(MINITEST.merge("server" => []))
+  end
+
+  def test_a_profile_without_a_server_has_none
+    profile = build(MINITEST)
+
+    assert_nil profile.server
+    assert_nil profile.partition
+  end
+
   def test_settings_are_read_as_utf_8_whatever_the_locale
     with_repo(".break-check.json" => settings({"tests →" => MINITEST}), "script/break_check.rb" => "", "script/break_check/x.rb" => "") do |root|
       with_ascii_locale { assert_equal 120, load_profile(root, name: "tests →").timeout }
