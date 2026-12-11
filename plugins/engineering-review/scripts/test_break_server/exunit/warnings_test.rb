@@ -1,0 +1,128 @@
+require_relative "test_helper"
+
+# The warnings a change raises, in the changed files and in the untouched
+# modules that call them, as cold prints them; with --warnings-as-errors,
+# any of them fails the compile.
+class WarningsTest < Minitest::Test
+  include ExunitHelper
+
+  FAILED_ON_WARNINGS = "Compilation failed due to warnings while using the --warnings-as-errors option".freeze
+  # Where the compiler's warning points: a failing test's
+  # UndefinedFunctionError names Calc.add/2 too, but not this line.
+  CALLER_WARNS = "lib/break_fixture/user.ex:2:36: BreakFixture.User.total/0".freeze
+
+  def test_with_the_flag_an_unused_variable_doesnt_compile_as_cold
+    worker = server(compiled_copy, profile: "exunit_strict")
+    brk = fixture_break("double drops m", file: "strict_breaks.json")
+
+    served, run = classified(worker, brk, "exunit_strict")
+    cold = cold(brk, profile: "exunit_strict")
+
+    assert_equal :doesnt_compile, served.result, run.output
+    assert_equal :failed, run.status
+    assert_includes run.output, FAILED_ON_WARNINGS
+    refute_includes run.output, "Running ExUnit"
+    assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+    after = green(worker, ["test/calc_test.exs"])
+    assert_equal :passed, after.status, after.output
+  end
+
+  # User calls Calc.add/2 at runtime, and its file doesn't change.
+  def test_with_the_flag_a_renamed_function_warns_in_its_caller_as_cold
+    worker = server(compiled_copy, profile: "exunit_strict")
+    brk = fixture_break("add renamed", file: "strict_breaks.json")
+
+    served, run = classified(worker, brk, "exunit_strict")
+    cold = cold(brk, profile: "exunit_strict")
+
+    assert_equal :doesnt_compile, served.result, run.output
+    assert_includes run.output, CALLER_WARNS
+    assert_includes run.output, FAILED_ON_WARNINGS
+    assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+  end
+
+  # Beacon.signal/0 expands to a call to Lamp, in Beacon's file: Tower reads
+  # Beacon at compile time and calls Lamp at runtime, so it compiles again,
+  # in a later batch. Neither the Lamp nor the Tower in _build, still calling
+  # light/0, is what the compile checks.
+  def test_with_the_flag_a_caller_compiled_again_is_checked_as_it_is_now
+    worker = server(compiled_copy, profile: "exunit_strict")
+    brk = fixture_break("light renamed", file: "strict_breaks.json")
+
+    served, run = classified(worker, brk, "exunit_strict")
+    cold = cold(brk, profile: "exunit_strict")
+
+    assert_equal :not_caught, served.result, run.output
+    assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+  end
+
+  # beacon.ex compiles in the first batch, tower.ex in the second.
+  def test_with_the_flag_a_warning_before_the_last_batch_doesnt_compile_as_cold
+    worker = server(compiled_copy, profile: "exunit_strict")
+    brk = fixture_break("light warns", file: "strict_breaks.json")
+
+    served, run = classified(worker, brk, "exunit_strict")
+    cold = cold(brk, profile: "exunit_strict")
+
+    assert_equal :doesnt_compile, served.result, run.output
+    assert_includes run.output, FAILED_ON_WARNINGS
+    assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+  end
+
+  # User, compiled in memory by the helper, has no beam of its own loaded:
+  # the re-check reads the one mix built.
+  def test_with_the_flag_a_caller_the_helper_replaced_warns_as_cold
+    fresh_copy do |root|
+      File.write(File.join(root, "test/test_helper.exs"), "Code.compile_file(\"lib/break_fixture/user.ex\")\n", mode: "a")
+      worker = server(root, profile: "exunit_strict")
+      brk = fixture_break("add renamed", file: "strict_breaks.json")
+
+      served, run = classified(worker, brk, "exunit_strict")
+      cold = cold(brk, profile: "exunit_strict")
+
+      assert_equal :doesnt_compile, served.result, run.output
+      assert_includes run.output, CALLER_WARNS
+      assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+    end
+  end
+
+  # The exunit profile's compile_error doesn't read the line: the run only
+  # fails.
+  def test_warnings_as_errors_in_the_projects_elixirc_options_counts_as_the_flag
+    fresh_copy do |root|
+      mix_exs = File.join(root, "mix.exs")
+      File.write(mix_exs, File.read(mix_exs).sub("deps: []", "deps: [],\n      elixirc_options: [warnings_as_errors: true]"))
+      worker = server(root)
+
+      run = broken_run(worker, fixture_break("double drops m", file: "strict_breaks.json"))
+
+      assert_equal :failed, run.status, run.output
+      assert_includes run.output, FAILED_ON_WARNINGS
+      refute_includes run.output, "Running ExUnit"
+    end
+  end
+
+  def test_without_the_flag_the_caller_still_warns
+    worker = server(compiled_copy)
+
+    served, run = classified(worker, fixture_break("add renamed", file: "strict_breaks.json"), "exunit")
+
+    assert_equal :caught, served.result, run.output
+    assert_includes run.output, CALLER_WARNS
+    refute_includes run.output, FAILED_ON_WARNINGS
+  end
+
+  def test_without_the_flag_an_unused_variable_compiles_and_runs
+    outcome = verdict(server(compiled_copy), fixture_break("double drops m", file: "strict_breaks.json"), "exunit")
+
+    assert_equal :not_caught, outcome.result, outcome.reason
+  end
+
+  private
+
+  # The Outcome of the break's run, and the run, for a test that reads both.
+  def classified(worker, brk, profile)
+    run = broken_run(worker, brk)
+    [BreakCheck::Classification.call(load_profile(worker.root, profile, {}), brk, run), run]
+  end
+end

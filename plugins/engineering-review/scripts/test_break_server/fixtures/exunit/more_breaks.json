@@ -79,5 +79,14 @@
     "tests": [
       "test/motto_test.exs"
     ]
+  },
+  {
+    "name": "platforms drop vercel for the mirror",
+    "file": "lib/break_fixture/platforms.ex",
+    "from": "[:fly, :vercel]",
+    "to": "[:fly]",
+    "tests": [
+      "test/mirror_test.exs"
+    ]
   }
 ]

@@ -143,6 +143,22 @@ defmodule BreakServer.Plan do
     end
   end
 
+  @doc """
+  The modules mix checks again, without recompiling them, once `compiled`
+  are compiled: those of each file whose runtime references name one of
+  `compiled`, but `compiled` themselves. Mix checks export dependents too,
+  but every file with an export reference to a stale module compiles.
+  """
+  def checked_again(%{sources: sources}, compiled) do
+    compiled = MapSet.new(compiled)
+
+    for {_file, source} <- sources,
+        Enum.any?(source.runtime, &MapSet.member?(compiled, &1)),
+        module <- source.modules,
+        not MapSet.member?(compiled, module),
+        do: module
+  end
+
   defp sources_touched(path, sources, externals) do
     itself = if Map.has_key?(sources, path), do: [path], else: []
     itself ++ Map.get(externals, path, [])
@@ -288,6 +304,8 @@ defmodule BreakServer do
   # `test_elixirc_options` (lib/mix/compilers/test.ex).
   @test_options [docs: false, debug_info: false, infer_signatures: false]
 
+  @failed_on_warnings "Compilation failed due to warnings while using the --warnings-as-errors option"
+
   def main(argv) do
     with :ok <- check_arguments(argv),
          {:ok, manifest} <-
@@ -295,7 +313,7 @@ defmodule BreakServer do
       # Before anything slow: a parent gone while the test helper loads ends
       # the server too. Not before the checks, whose exit 1 EOF would race.
       BreakServer.Stdin.watch(self())
-      start = start(manifest)
+      start = start(manifest, warnings_as_errors?(argv))
       IO.puts("@@break-check ready")
       loop(start)
     else
@@ -312,9 +330,15 @@ defmodule BreakServer do
     end
   end
 
+  # The argument, or the project's own `elixirc_options`, as mix reads them.
+  defp warnings_as_errors?(argv) do
+    "--warnings-as-errors" in argv or
+      Keyword.get(Mix.Project.config()[:elixirc_options] || [], :warnings_as_errors, false)
+  end
+
   # Loads the test helper as `mix test` does, with no at-exit run, and
   # records what each request goes back to.
-  defp start(manifest) do
+  defp start(manifest, warnings_as_errors) do
     Code.compiler_options(ignore_module_conflict: true)
     Application.ensure_loaded(:ex_unit)
     Application.put_env(:ex_unit, :autorun, false)
@@ -326,6 +350,7 @@ defmodule BreakServer do
       manifest: manifest,
       md5s: md5s,
       replaced: replaced(md5s),
+      warnings_as_errors: warnings_as_errors,
       ex_unit: Application.get_all_env(:ex_unit)
     }
   end
@@ -382,8 +407,10 @@ defmodule BreakServer do
   defp compile_and_test(start, batches, tests) do
     before = %{modules: in_memory(), files: Code.required_files()}
 
+    recheck = fn -> {:runtime, checked_again(start.manifest, before.modules), []} end
+
     try do
-      case compile(batches) do
+      case batches |> compile(recheck) |> fail_on_warnings(start.warnings_as_errors) do
         :ok -> run_tests(tests)
         :error -> 1
       end
@@ -394,15 +421,58 @@ defmodule BreakServer do
     end
   end
 
-  # :error once a batch fails: the compiler has printed its error, and no
-  # later batch compiles.
-  defp compile(batches) do
-    Enum.reduce_while(batches, :ok, fn batch, :ok ->
-      case Kernel.ParallelCompiler.compile(batch, return_diagnostics: true) do
-        {:ok, _modules, _diagnostics} -> {:cont, :ok}
-        {:error, _errors, _diagnostics} -> {:halt, :error}
+  # One compile, each batch a cycle after the one before, as mix's cycles:
+  # the checker then reads what earlier cycles compiled, not their beams in
+  # _build. `{:ok, warnings}`, every cycle's and the re-check's that ends the
+  # last; :error once a file fails: the compiler has printed its error, and
+  # no later batch compiles.
+  defp compile([], _recheck), do: {:ok, []}
+
+  defp compile([first | later], recheck) do
+    {:ok, pending} = Agent.start_link(fn -> later end)
+
+    each_cycle = fn ->
+      case Agent.get_and_update(pending, &next_batch/1) do
+        nil -> recheck.()
+        batch -> {:compile, batch, []}
       end
-    end)
+    end
+
+    options = [return_diagnostics: true, each_cycle: each_cycle]
+
+    try do
+      case Kernel.ParallelCompiler.compile(first, options) do
+        {:ok, _modules, %{compile_warnings: compile, runtime_warnings: runtime}} ->
+          {:ok, compile ++ runtime}
+
+        {:error, _errors, _diagnostics} ->
+          :error
+      end
+    after
+      Agent.stop(pending)
+    end
+  end
+
+  defp next_batch([]), do: {nil, []}
+  defp next_batch([batch | later]), do: {batch, later}
+
+  # The compiler printed the warnings; mix's own line says why they fail.
+  defp fail_on_warnings({:ok, [_ | _]}, true) do
+    IO.puts(:stderr, @failed_on_warnings)
+    :error
+  end
+
+  defp fail_on_warnings({:ok, _warnings}, _warnings_as_errors), do: :ok
+  defp fail_on_warnings(:error, _warnings_as_errors), do: :error
+
+  # Each module mix would check again, with the beam mix built: the
+  # dependents of what this request compiled, the modules new or changed in
+  # memory since `before`.
+  defp checked_again(manifest, before) do
+    compiled = for {module, md5} <- in_memory(), Map.get(before, module) != md5, do: module
+
+    for module <- Plan.checked_again(manifest, compiled),
+        do: {module, Path.join(Mix.Project.compile_path(), "#{module}.beam")}
   end
 
   # The md5 of each module compiled in memory rather than loaded from a beam.

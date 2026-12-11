@@ -73,6 +73,22 @@ class RecompileTest < Minitest::Test
     assert_equal :passed, after.status, after.output
   end
 
+  # Mirror calls Bounce at compile time; Bounce calls Mirror.Source, from
+  # Mirror's own file, which calls the slow SlowSetup: mirror.ex waits for
+  # SlowSetup through its own module.
+  def test_a_reader_compiles_after_what_its_own_modules_call_at_runtime
+    worker = server(compiled_copy)
+    brk = fixture_break("platforms drop vercel for the mirror", file: "more_breaks.json")
+
+    served = verdict(worker, brk, "exunit")
+    cold = cold(brk)
+
+    assert_equal :caught, cold.result, cold.reason
+    assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+    after = green(worker, ["test/mirror_test.exs"])
+    assert_equal :passed, after.status, after.output
+  end
+
   # motto.ex and motto_banner.ex both read motto.txt, and MottoBanner reads
   # the slow Motto at compile time.
   def test_changed_files_compile_after_the_changed_files_they_read

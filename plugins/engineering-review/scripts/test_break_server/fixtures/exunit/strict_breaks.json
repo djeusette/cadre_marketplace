@@ -17,5 +17,23 @@
       "test/calc_test.exs",
       "test/user_test.exs"
     ]
+  },
+  {
+    "name": "light renamed",
+    "file": "lib/break_fixture/beacon.ex",
+    "from": "Lamp.light())\nend\n\ndefmodule BreakFixture.Lamp do\n  def light,",
+    "to": "Lamp.glow())\nend\n\ndefmodule BreakFixture.Lamp do\n  def glow,",
+    "tests": [
+      "test/tower_test.exs"
+    ]
+  },
+  {
+    "name": "light warns",
+    "file": "lib/break_fixture/beacon.ex",
+    "from": "def light, do: :on",
+    "to": "def light, do: unused = :on",
+    "tests": [
+      "test/tower_test.exs"
+    ]
   }
 ]
