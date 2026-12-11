@@ -73,10 +73,75 @@ defmodule BreakServer.Manifest do
   end
 end
 
+defmodule BreakServer.Plan do
+  @moduledoc false
+
+  @doc """
+  The batches of source files a request's `changed` paths make mix compile,
+  each batch compiled after the one before: a manifest source compiles
+  itself, an external resource the sources that read it. A path that is
+  neither is `{:cold, reason}`: only a cold run can say what it changes.
+  """
+  def files(%{sources: sources, externals: externals}, changed) do
+    touched = Map.new(changed, &{&1, sources_touched(&1, sources, externals)})
+
+    case Enum.find(changed, &(touched[&1] == [])) do
+      nil -> {:ok, [changed |> Enum.flat_map(&touched[&1]) |> Enum.uniq()]}
+      path -> {:cold, "#{path} is not a source mix compiles"}
+    end
+  end
+
+  defp sources_touched(path, sources, externals) do
+    itself = if Map.has_key?(sources, path), do: [path], else: []
+    itself ++ Map.get(externals, path, [])
+  end
+end
+
+defmodule BreakServer.Restore do
+  @moduledoc false
+
+  @doc """
+  Puts each of `modules` back as mix built it: loaded again from its beam,
+  or purged and deleted when it has none. A beam that won't load, or one
+  whose md5 differs from `start_md5s`, is a leak, named in a message.
+  """
+  def call(start_md5s, modules) do
+    Enum.find_value(modules, :ok, fn module ->
+      case put_back(module, start_md5s) do
+        :ok -> nil
+        {:error, reason} -> {:leak, "cannot put #{inspect(module)} back: #{reason}"}
+      end
+    end)
+  end
+
+  defp put_back(module, start_md5s) do
+    :code.purge(module)
+    :code.delete(module)
+
+    case :code.where_is_file(~c"#{module}.beam") do
+      :non_existing -> :ok
+      beam -> load(module, beam, start_md5s)
+    end
+  end
+
+  defp load(module, beam, start_md5s) do
+    case :code.load_abs(:filename.rootname(beam)) do
+      {:module, ^module} -> same_md5(module, start_md5s)
+      {:error, reason} -> {:error, inspect(reason)}
+    end
+  end
+
+  defp same_md5(module, start_md5s) do
+    if module.module_info(:md5) == Map.get(start_md5s, module),
+      do: :ok,
+      else: {:error, "its md5 differs from the start"}
+  end
+end
+
 defmodule BreakServer do
   @moduledoc false
 
-  alias BreakServer.Manifest
+  alias BreakServer.{Manifest, Plan, Restore}
 
   # What `mix test` 1.20 requires test files with, under the project's own
   # `test_elixirc_options` (lib/mix/compilers/test.ex).
@@ -114,7 +179,7 @@ defmodule BreakServer do
     Application.put_env(:ex_unit, :autorun, false)
     Code.require_file("test/test_helper.exs")
     ExUnit.configure(seed: 0)
-    %{md5s: md5s(manifest), ex_unit: Application.get_all_env(:ex_unit)}
+    %{manifest: manifest, md5s: md5s(manifest), ex_unit: Application.get_all_env(:ex_unit)}
   end
 
   defp md5s(%{sources: sources}) do
@@ -127,8 +192,8 @@ defmodule BreakServer do
   defp loop(start) do
     receive do
       {:request, line} ->
-        %{"id" => id, "tests" => tests, "changed" => []} = JSON.decode!(line)
-        status = run_tests(tests)
+        %{"id" => id, "tests" => tests, "changed" => changed} = JSON.decode!(line)
+        status = answer(start, tests, changed)
         restore_ex_unit(start.ex_unit)
         # A test's output without a final newline would swallow the done line.
         IO.write("\n")
@@ -137,12 +202,90 @@ defmodule BreakServer do
     end
   end
 
-  # 1 when `mix test` would exit non-zero: a failed or an invalid test.
+  defp answer(start, tests, changed) do
+    case Plan.files(start.manifest, changed) do
+      {:ok, batches} ->
+        compile_and_test(start, batches, tests)
+
+      {:cold, reason} ->
+        IO.puts(reason)
+        "cold"
+    end
+  end
+
+  # Whatever the tests do, every module the request compiled goes back to
+  # its start before the answer; one that can't ends the server unanswered.
+  defp compile_and_test(start, batches, tests) do
+    {compiled, status} = compile(batches)
+
+    try do
+      if status == 0, do: run_tests(tests), else: status
+    after
+      put_back(start, List.flatten(batches), compiled)
+    end
+  end
+
+  # The modules each batch compiled, and 1 once one batch fails: the
+  # compiler has printed its error, and no later batch compiles.
+  defp compile(batches) do
+    Enum.reduce_while(batches, {[], 0}, fn batch, {compiled, 0} ->
+      case Kernel.ParallelCompiler.compile(batch, return_diagnostics: true) do
+        {:ok, modules, _diagnostics} -> {:cont, {compiled ++ modules, 0}}
+        {:error, _errors, _diagnostics} -> {:halt, {compiled, 1}}
+      end
+    end)
+  end
+
+  defp put_back(start, files, compiled) do
+    case Restore.call(start.md5s, compiled_modules(start.manifest, files, compiled)) do
+      :ok ->
+        :ok
+
+      {:leak, message} ->
+        IO.puts(:stderr, message)
+        System.halt(1)
+    end
+  end
+
+  # The compiler's own return, the files' modules as mix built them, and any
+  # module now in memory from those files: a failed compile returns none of
+  # the modules it defined before the error.
+  defp compiled_modules(manifest, files, compiled) do
+    sources = MapSet.new(files, &Path.expand/1)
+    built = Enum.flat_map(files, &manifest.sources[&1].modules)
+
+    in_memory =
+      for {module, []} <- :code.all_loaded(),
+          MapSet.member?(sources, source(module)),
+          do: module
+
+    Enum.uniq(compiled ++ built ++ in_memory)
+  end
+
+  defp source(module), do: module.module_info(:compile) |> Keyword.get(:source) |> to_string()
+
+  # 1 when `mix test` would exit non-zero: a failed or an invalid test, or a
+  # test file that doesn't compile.
   defp run_tests(tests) do
     Code.unrequire_files(Enum.map(tests, &Path.expand/1))
-    {:ok, _modules, _diagnostics} = require_tests(tests)
-    %{failures: failures} = ExUnit.run()
-    if failures > 0, do: 1, else: 0
+
+    case require_tests(tests) do
+      {:ok, _modules, _diagnostics} ->
+        %{failures: failures} = ExUnit.run()
+        if failures > 0, do: 1, else: 0
+
+      {:error, _errors, _diagnostics} ->
+        drain_queued_tests()
+        1
+    end
+  end
+
+  # The test files that did compile queued their modules in ExUnit's server:
+  # a silent run, as mix runs one with no test files, takes them out, so the
+  # next request runs only its own. The loop puts the formatters back.
+  defp drain_queued_tests do
+    Application.put_env(:ex_unit, :formatters, [])
+    ExUnit.run()
   end
 
   defp require_tests(tests) do
