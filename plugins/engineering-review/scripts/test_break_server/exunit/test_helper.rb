@@ -1,3 +1,4 @@
+require "rbconfig"
 require "stringio"
 require_relative "../../test_break_check/test_helper"
 require_relative "../../break_check/children"
@@ -132,6 +133,57 @@ module ExunitHelper
   end
 
   def run_capped(...) = ExunitHelper.run_capped(...)
+
+  RUNNER = File.expand_path("../../break_check.rb", __dir__)
+  KIT = File.expand_path("../kit.rb", __dir__)
+
+  # A kit or runner run's cap, under a test file's 60 s: a hang fails its
+  # test, not the break check that runs the file.
+  SCRIPT_TIMEOUT = 50
+
+  # This checkout's `script` (RUNNER or KIT) run from `root`: its output and
+  # its Process::Status. It starts in a later second than the copy's last
+  # compile, so mix sees its first swap.
+  def run_script(script, *argv, root:)
+    ExunitHelper.settle(root)
+    run_capped([RbConfig.ruby, script, *argv], chdir: root, timeout: SCRIPT_TIMEOUT)
+  ensure
+    ExunitHelper.touched(root)
+    stop_left_children(root)
+  end
+
+  # Kills the groups a script killed at its cap leaves named in
+  # .breaks/child. The file stays, for the test to see.
+  def stop_left_children(root)
+    file = File.join(root, ".breaks", "child")
+    return unless File.exist?(file)
+
+    # A pid of 0 would name this process's own group.
+    File.readlines(file).map(&:to_i).select(&:positive?).each do |pid|
+      Process.kill("-KILL", pid)
+    rescue Errno::ESRCH, Errno::EPERM
+      nil
+    end
+  end
+
+  # Writes the breaks of the fixture's `file` named in `names`, in the file's
+  # order, to a breaks file under the copy's .breaks: its path from `root`.
+  def breaks_subset(root, file, names)
+    breaks = JSON.parse(File.read(File.join(FIXTURE, file))).select { names.include?(_1["name"]) }
+    raise KeyError, "#{file} lacks #{names - breaks.map { _1["name"] }}" unless breaks.size == names.size
+
+    FileUtils.mkdir_p(File.join(root, ".breaks"))
+    File.write(File.join(root, ".breaks", "subset.json"), JSON.generate(breaks))
+    ".breaks/subset.json"
+  end
+
+  # The runner's summary line.
+  def summary(output) = output[/^\d+ caught, \d+ not caught, \d+ doesn't compile, \d+ inconclusive$/]
+
+  # The proofs in the copy's ledger, sorted by name.
+  def ledger(root) = File.readlines(File.join(root, ".breaks", "ledger.jsonl")).map { JSON.parse(_1) }.sort_by { _1["name"] }
+
+  def children_left?(root) = File.exist?(File.join(root, ".breaks", "child"))
 
   # A TreeWorker on `root` whose executor is a started ServerExecutor.
   # `env` is laid over the profile's and the server's own. A server that

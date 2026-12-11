@@ -46,6 +46,19 @@ class StoredWarningsTest < Minitest::Test
     assert_equal counts(cold.output), counts(served.output), cold.output
   end
 
+  # mix prints the stored warnings only after a compile with no error
+  # (`all_warnings: errors == []`).
+  def test_a_compile_that_fails_prints_no_stored_warnings_as_cold
+    brk = fixture_break("add loses its parenthesis", file: "breaks.json")
+
+    served = broken_run(server(noisy_copy(:served)), brk)
+    cold = cold_broken_run(brk, root: noisy_copy(:cold))
+
+    assert_includes served.output, "== Compilation error in file lib/break_fixture/calc.ex =="
+    assert_includes cold.output, "== Compilation error in file lib/break_fixture/calc.ex =="
+    assert_equal [[0, 0], [0, 0]], [counts(served.output), counts(cold.output)], served.output + cold.output
+  end
+
   private
 
   def counts(output) = WARNINGS.map { output.scan(_1).size }
