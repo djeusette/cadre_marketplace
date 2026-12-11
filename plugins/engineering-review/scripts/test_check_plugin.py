@@ -2119,7 +2119,7 @@ class BreakCheckTest(unittest.TestCase):
         contract = self.read("skills/break-check/contract.md")
         server = self.read("skills/break-check/server.md")
 
-        once = "and again after a death, a timeout or a closing run that doesn't pass"
+        once = "and again after a death, a timeout, or a baseline or closing run that doesn't pass"
         for text in ("`--cold`", "[server.md](server.md)", "`server didn't start (<reason>): running cold`", "by hand",
                      "`partition <N> is held by another break check (<lock path>)`", "tests red before their breaks", once):
             self.assertIn(text, skill)
@@ -2132,7 +2132,8 @@ class BreakCheckTest(unittest.TestCase):
                      "`<git common dir>/break-check/partitions/<N>.lock`", "`partition_claims.rb`", "`server_executor.rb`", "`server_process.rb`",
                      "`scripts/test_break_server/kit.rb`", "[server.md](server.md)", "the profile's `env` with the server's own on top",
                      "before the first profile's lock and checks", "a server running under the profile's `env` with its own on top",
-                     "beside the Minitest fixture the end-to-end test copies"):
+                     "beside the Minitest fixture the end-to-end test copies",
+                     "whose cold baseline decides, and replaces the server, with no death", once):
             self.assertIn(text, contract)
         self.assertNotIn("gives the run no server", contract)
         for text in ("[contract.md](contract.md#the-protocol)", "[contract.md's `.break-check.json`](contract.md#break-checkjson)", "step 4", "step 6",

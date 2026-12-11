@@ -70,6 +70,8 @@ class SchedulerTest < Minitest::Test
     end
   end
 
+  # b's tests are red on the server and cold alike: the server's red
+  # baseline sends the chunk cold, and the cold baseline refuses.
   def test_a_red_baseline_mid_run_keeps_closed_chunks_and_refuses
     files = FILES.merge("test/b_test.exs" => "test", "lib/b.ex" => "mode=pass\nalone_fails\n")
     with_repo(files) do |root|
@@ -79,7 +81,25 @@ class SchedulerTest < Minitest::Test
 
       assert error.message.start_with?("the tests are not green before their breaks (tree: test/b_test.exs):\n"), error.message
       assert_equal ["mode fail"], BreakCheck::Ledger.new(root).entries.map { _1["name"] }
-      refute File.exist?(".cold_log"), "the server's red baseline did not refuse"
+      assert_equal ["pass server_alive=false\n"], File.readlines(".cold_log"), "the cold baseline did not decide, or ran beside the server"
+    end
+  end
+
+  # The fake server fails every request on a test file named server_red,
+  # which a cold run passes: a server's red baseline is no verdict on the
+  # tests, and no death. Were it two deaths in a row, c's chunk would run
+  # cold.
+  def test_a_servers_red_baseline_sends_the_chunk_cold_and_counts_no_death
+    with_repo(FILES.merge("lib/c.ex" => "mode=pass\n", "test/server_red_a_test.exs" => "test", "test/server_red_b_test.exs" => "test")) do
+      breaks = [mode_break("fail", name: "a").with(tests: ["test/server_red_a_test.exs"]),
+        mode_break("fail", name: "b", file: "lib/b.ex").with(tests: ["test/server_red_b_test.exs"]),
+        mode_break("fail", name: "c", file: "lib/c.ex")]
+
+      outcomes = schedule(breaks, server: true)
+
+      assert_equal [:caught] * 3, outcomes.map(&:result)
+      assert_equal ["pass", "fail"] * 2, File.readlines(".cold_log").map { _1.split.first }
+      assert_equal 3, File.readlines(".server_starts").size
     end
   end
 

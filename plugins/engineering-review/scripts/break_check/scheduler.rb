@@ -9,7 +9,9 @@ module BreakCheck
   # gone. A server lost mid-chunk is replaced, and the chunk goes on; one
   # that won't start, or dies twice in a row, leaves its worker cold for
   # the rest of the run. A cold answer is no death: it can't apply a run
-  # faithfully, so what it touched reruns cold.
+  # faithfully, so what it touched reruns cold; nor is a server's red or
+  # timed-out baseline, whose chunk reruns cold for its cold baseline to
+  # judge.
   class Scheduler
     # A server's verdicts the cold queue reruns.
     RERUN_COLD = %i[not_caught doesnt_compile].freeze
@@ -97,8 +99,9 @@ module BreakCheck
       return server_died([], chunk) if baseline.status == :died
       # The server stays for the later chunks.
       return @cold_queue.concat(chunk) if baseline.status == :cold
-
-      refuse(tests, baseline) unless baseline.passed?
+      # A red or timed-out baseline on a server is no verdict on the tests:
+      # the chunk's cold baseline gives it. No death: the server answered.
+      return replace_server(chunk, []) unless baseline.passed?
       # Every request on this server comes after this green one.
       @deaths = 0
       held = []

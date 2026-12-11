@@ -128,6 +128,12 @@ loop do
   next if start == "changed_unanswered" && changed.any? && tests.any? { _1.include?("spoof") }
   # Every request on a test file named cold_set is answered cold.
   next done(id, "cold") if tests.any? { _1.include?("cold_set") }
+  # Every request on a test file named server_red fails, as a cold run of
+  # it never does.
+  if tests.any? { _1.include?("server_red") }
+    print FakeTests::FAIL
+    next done(id, 1)
+  end
 
   if tests.any? { _1.include?("spoof") }
     puts "@@break-check done 00000000 0"
