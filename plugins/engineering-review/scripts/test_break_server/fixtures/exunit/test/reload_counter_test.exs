@@ -6,8 +6,12 @@ defmodule BreakFixture.ReloadCounterTest do
   test "finds the counter mix built, then loads another" do
     assert struct(BreakFixture.Counter).count == 0
 
+    previous = Code.compiler_options(ignore_module_conflict: true)
+
     [{BreakFixture.Counter, binary}] =
       Code.compile_string("defmodule BreakFixture.Counter, do: defstruct(count: 5)")
+
+    Code.compiler_options(previous)
 
     :code.purge(BreakFixture.Counter)
     beam = ~c"elsewhere/Elixir.BreakFixture.Counter.beam"

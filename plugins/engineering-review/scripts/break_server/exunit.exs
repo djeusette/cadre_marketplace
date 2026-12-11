@@ -110,9 +110,10 @@ defmodule BreakServer.Restore do
   @moduledoc false
 
   @doc """
-  Puts each of `modules` back as mix built it: loaded again from its beam,
-  or purged and deleted when it has none. A beam that won't load, or one
-  whose md5 differs from `start_md5s`, is a leak, named in a message.
+  Puts each of `modules` back as a cold run finds it: loaded again from its
+  beam, or purged and deleted when it has none. A beam that won't load, or
+  one whose md5 differs from the module's in `start_md5s`, is a leak, named
+  in a message.
   """
   def call(start_md5s, modules) do
     Enum.find_value(modules, :ok, fn module ->
@@ -140,10 +141,17 @@ defmodule BreakServer.Restore do
     end
   end
 
+  # A module mix didn't build, from a dependency or the standard library,
+  # has no start md5: its beam is how a cold run finds it.
   defp same_md5(module, start_md5s) do
-    if module.module_info(:md5) == Map.get(start_md5s, module),
-      do: :ok,
-      else: {:error, "its md5 differs from the start"}
+    case Map.fetch(start_md5s, module) do
+      {:ok, md5} -> check_md5(module, md5)
+      :error -> :ok
+    end
+  end
+
+  defp check_md5(module, md5) do
+    if module.module_info(:md5) == md5, do: :ok, else: {:error, "its md5 differs from the start"}
   end
 end
 
@@ -279,7 +287,7 @@ defmodule BreakServer do
   end
 
   defp put_back(start, before) do
-    case leak(start.md5s, before) do
+    case put_back_all(start.md5s, before) do
       :ok ->
         :ok
 
@@ -292,9 +300,9 @@ defmodule BreakServer do
   # Every module new in memory since `before` goes: what the request
   # compiled, whatever file a module names as its source, a module a failed
   # compile defined, and the request's test modules. Every module mix built
-  # whose md5 moved goes back to its beam. A module of the test helper's,
-  # with no beam, that changed or went can't come back.
-  defp leak(start_md5s, before) do
+  # whose md5 moved goes back to its beam. A module the test helper compiled
+  # in memory that changed or went can't come back.
+  defp put_back_all(start_md5s, before) do
     now = in_memory()
     new = now |> Map.drop(Map.keys(before)) |> Map.keys()
     moved = for {module, md5} <- start_md5s, module.module_info(:md5) != md5, do: module
@@ -310,9 +318,12 @@ defmodule BreakServer do
         Restore.call(start_md5s, Enum.uniq(new ++ moved))
 
       [module | _] ->
-        {:leak, "cannot put #{inspect(module)} back: its md5 differs from the start"}
+        {:leak, "cannot put #{inspect(module)} back: #{change(module, now)}"}
     end
   end
+
+  defp change(module, now) when is_map_key(now, module), do: "its md5 differs from the start"
+  defp change(_module, _now), do: "it was compiled in memory and is gone"
 
   # 1 when `mix test` would exit non-zero: a failed or an invalid test, or a
   # test file that doesn't compile.

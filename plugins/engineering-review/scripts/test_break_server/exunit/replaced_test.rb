@@ -26,6 +26,17 @@ class ReplacedTest < Minitest::Test
     assert_equal :passed, second.status, second.output
   end
 
+  # Date.Range has its own beam, from Elixir, and no start md5.
+  def test_a_module_mix_did_not_build_goes_back_to_its_own_beam
+    worker = server(compiled_copy)
+
+    first = green(worker, ["test/redefine_stdlib_test.exs"])
+    second = green(worker, ["test/redefine_stdlib_test.exs"])
+
+    assert_equal :passed, first.status, first.output
+    assert_equal :passed, second.status, second.output
+  end
+
   # Calc compiled in memory, Counter loaded from other code than its beam.
   # A test that redefines Calc gets the beam's Calc back, the same code.
   def test_a_change_to_a_module_the_helper_replaced_answers_cold
@@ -65,6 +76,7 @@ class ReplacedTest < Minitest::Test
     end
   end
 
+  # Each death ends its server, so the second case starts another.
   def test_a_change_to_a_helper_module_with_no_beam_is_a_death
     fresh_copy do |root|
       append_to_helper(root, "defmodule BreakFixture.Helped, do: def(value, do: 1)\n")
@@ -77,12 +89,24 @@ class ReplacedTest < Minitest::Test
           end
         end
       EXS
-      worker = server(root)
+      File.write(File.join(root, "test/delete_helped_test.exs"), <<~EXS)
+        defmodule BreakFixture.DeleteHelpedTest do
+          use ExUnit.Case
 
-      run = green(worker, ["test/redefine_helped_test.exs"])
+          test "deletes the helper's module" do
+            :code.purge(BreakFixture.Helped)
+            :code.delete(BreakFixture.Helped)
+          end
+        end
+      EXS
 
-      assert_equal :died, run.status, run.output
-      assert_includes run.output, "cannot put BreakFixture.Helped back: its md5 differs from the start"
+      changed = green(server(root), ["test/redefine_helped_test.exs"])
+      gone = green(server(root), ["test/delete_helped_test.exs"])
+
+      assert_equal :died, changed.status, changed.output
+      assert_includes changed.output, "cannot put BreakFixture.Helped back: its md5 differs from the start"
+      assert_equal :died, gone.status, gone.output
+      assert_includes gone.output, "cannot put BreakFixture.Helped back: it was compiled in memory and is gone"
     end
   end
 
