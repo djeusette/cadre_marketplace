@@ -142,7 +142,11 @@ module ExunitHelper
     executor = BreakCheck::ServerExecutor.new(profile:, root:, children:)
     worker = BreakCheck::TreeWorker.new(root:, executor:, workspace: workspace(root))
     (@servers ||= []) << [root, worker]
-    executor.start
+    begin
+      executor.start
+    ensure
+      ExunitHelper.touched(root)
+    end
     worker
   rescue BreakCheck::NotStarted => error
     flunk not_started_message(error, profile, root)
@@ -167,7 +171,11 @@ module ExunitHelper
     BreakCheck::Classification.call(profile, brk, broken_run(worker, brk))
   end
 
-  def green(worker, tests) = worker.run(tests, changed: [])
+  def green(worker, tests)
+    worker.run(tests, changed: [])
+  ensure
+    ExunitHelper.touched(worker.root)
+  end
 
   # The cold Outcome of the break, on this class's cold copy.
   def cold(brk, profile: "exunit", env: {})
