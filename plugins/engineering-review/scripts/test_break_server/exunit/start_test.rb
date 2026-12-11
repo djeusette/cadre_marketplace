@@ -1,0 +1,161 @@
+require_relative "test_helper"
+
+# The server's start, its green requests and its stop on EOF.
+class StartTest < Minitest::Test
+  include ExunitHelper
+
+  READY = BreakCheck::ServerExecutor::READY
+  DONE = BreakCheck::ServerExecutor::DONE
+  MIX_TEST = {"MIX_ENV" => "test"}.freeze
+  MANIFEST = "_build/test/lib/break_fixture/.mix/compile.elixir".freeze
+
+  def test_it_says_ready_and_runs_a_green_request
+    worker = server(compiled_copy)
+
+    run = green(worker, ["test/calc_test.exs"])
+
+    assert_equal :passed, run.status, run.output
+    assert_includes run.output, "Running ExUnit with seed: 0"
+    result = cold_green(["test/calc_test.exs"]).output[/^Result:.*$/]
+    refute_nil result
+    assert_includes run.output, result
+  end
+
+  def test_a_red_request_answers_one
+    fresh_copy do |root|
+      ExunitHelper.settle(root)
+      calc = File.join(root, "lib/break_fixture/calc.ex")
+      File.write(calc, File.read(calc).sub("a + b", "a + b + 1"))
+      output, status = run_capped(%w[mix compile], chdir: root, env: MIX_TEST, timeout: 120)
+      ExunitHelper.touched(root)
+      assert_predicate status, :success?, output
+
+      run = green(server(root), ["test/calc_test.exs"])
+
+      assert_equal :failed, run.status, run.output
+      assert_includes run.output, "add sums → total"
+    end
+  end
+
+  def test_output_without_a_final_newline_is_answered
+    worker = server(compiled_copy)
+
+    quiet = green(worker, ["test/quiet_test.exs"])
+    calc = green(worker, ["test/calc_test.exs"])
+
+    assert_equal :passed, quiet.status, quiet.output
+    assert_includes quiet.output, "partial"
+    assert_equal :passed, calc.status, calc.output
+    refute_includes calc.output, "partial"
+  end
+
+  # config_test.exs sets max_cases, a key ExUnit's env lacks at the start.
+  def test_a_request_leaves_no_ex_unit_setting_behind
+    worker = server(compiled_copy)
+
+    config = green(worker, ["test/config_test.exs"])
+    calc = green(worker, ["test/calc_test.exs"])
+
+    assert_equal :passed, config.status, config.output
+    assert_equal :passed, calc.status, calc.output
+    refute_includes calc.output, "max_cases: 1"
+  end
+
+  def test_it_ends_on_eof_between_requests
+    with_raw_server(compiled_copy) do |process|
+      assert_includes lines_until(process) { _1.chomp == READY }, READY
+      id = "0123456789abcdef"
+      process.stdin.write(%({"id": "#{id}", "tests": ["test/calc_test.exs"], "changed": []}\n))
+      done = lines_until(process) { DONE.match(_1.chomp)&.[](1) == id }
+      assert_match(/@@break-check done #{id} 0$/, done)
+
+      process.stdin.close
+
+      assert process.wait_for_end(5), "the output did not end within 5 s of EOF"
+    end
+  end
+
+  def test_it_ends_when_stdin_closes_while_it_starts
+    with_raw_server(compiled_copy, "BREAK_FIXTURE_SLOW_HELPER" => "1") do |process|
+      assert_includes lines_until(process) { _1 == "helper loading\n" }, "helper loading"
+
+      process.stdin.close
+
+      assert process.wait_for_end(5), "the output did not end within 5 s of EOF"
+      refute_includes process.queued, READY
+    end
+  end
+
+  # Each an Elixir term the manifest is overwritten with: off by one thing
+  # from the shape the server knows.
+  UNKNOWN_SHAPES = {
+    "an older version" => "{34, %{}, %{}}",
+    "too short" => "{35, %{}, %{}}",
+    "version 34 at full length" => "List.to_tuple([34, %{}, %{} | List.duplicate([], 8)])",
+    "sources not a map" => "List.to_tuple([35, %{}, [] | List.duplicate([], 8)])",
+    "a source not tagged source" => %(List.to_tuple([35, %{}, %{"lib/a.ex" => List.to_tuple([:sauce | List.duplicate([], 11)])} | List.duplicate([], 8)])),
+    "a source one field short" => %(List.to_tuple([35, %{}, %{"lib/a.ex" => List.to_tuple([:source | List.duplicate([], 10)])} | List.duplicate([], 8)]))
+  }.freeze
+
+  def test_an_unknown_manifest_shape_stops_it_before_ready
+    fresh_copy do |root|
+      UNKNOWN_SHAPES.each do |name, term|
+        output, status = run_capped(["elixir", "-e", %(File.write!("#{MANIFEST}", :erlang.term_to_binary(#{term})))], chdir: root)
+        assert_predicate status, :success?, output
+
+        output, status = run_capped(["mix", "run", "--no-compile", SERVER], chdir: root, env: MIX_TEST)
+
+        assert_equal 1, status.exitstatus, "#{name}: #{output}"
+        assert_includes output, "unknown compile manifest shape on Elixir 1.20.4", name
+        refute_includes output, READY, name
+      end
+    end
+  end
+
+  def test_it_takes_warnings_as_errors
+    worker = server(compiled_copy, profile: "exunit_strict")
+
+    run = green(worker, ["test/calc_test.exs"])
+
+    assert_equal :passed, run.status, run.output
+  end
+
+  def test_an_unknown_argument_stops_it_before_ready
+    output, status = run_capped(["mix", "run", SERVER, "--nope"], chdir: compiled_copy, env: MIX_TEST)
+
+    assert_equal 1, status.exitstatus, output
+    assert_includes output, "unknown argument: --nope"
+    refute_includes output, READY
+  end
+
+  private
+
+  # The server spawned on `root` with nothing between it and the test; its
+  # group is killed and reaped at the end, whatever happened.
+  def with_raw_server(root, env = {})
+    Dir.mktmpdir("exunit_raw") do |scratch|
+      children = BreakCheck::Children.new(scratch)
+      process = BreakCheck::ServerProcess.new(root:, children:)
+      begin
+        process.spawn([MIX_TEST.merge(env), "mix", "run", SERVER])
+        yield process
+      ensure
+        process.kill if process.unreaped?
+        process.release
+        children.stop_all
+      end
+    end
+  end
+
+  # The output up to and including the first line the block accepts, read
+  # for up to 60 s.
+  def lines_until(process)
+    deadline = BreakCheck.clock + 60
+    output = +""
+    while (line = process.next_line(deadline))
+      output << line
+      return output if yield(line)
+    end
+    flunk "no such line within 60 s; the server printed:\n#{output}"
+  end
+end

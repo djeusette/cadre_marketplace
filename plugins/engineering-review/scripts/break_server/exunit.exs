@@ -1,0 +1,168 @@
+# The ExUnit break-check server: `mix run <path>/exunit.exs
+# [--warnings-as-errors]`, from a project's root in MIX_ENV=test. It speaks
+# the protocol in skills/break-check/contract.md: `@@break-check ready` once
+# started, then one JSON request per stdin line, each answered by
+# `@@break-check done <id> <status>`. Once its arguments and the compile
+# manifest are checked, EOF on stdin ends it at any moment.
+
+defmodule BreakServer.Stdin do
+  @moduledoc false
+
+  # Sends each stdin line to `main` as `{:request, line}`. EOF halts the VM
+  # whatever `main` is doing, so a server whose runner is gone never lingers.
+  def watch(main), do: spawn(fn -> read(main) end)
+
+  defp read(main) do
+    case IO.read(:stdio, :line) do
+      :eof ->
+        System.halt(0)
+
+      {:error, _reason} ->
+        System.halt(1)
+
+      line ->
+        send(main, {:request, line})
+        read(main)
+    end
+  end
+end
+
+defmodule BreakServer.Manifest do
+  @moduledoc false
+
+  @version 35
+
+  @doc """
+  Reads mix's compile manifest at `path`: each source file's modules, its
+  compile, export and runtime references, and its external resources; and
+  for each external resource, the source files that read it. A shape this
+  server doesn't know is an error naming the running Elixir version.
+  """
+  def load(path) do
+    manifest = path |> File.read!() |> :erlang.binary_to_term()
+
+    if known_shape?(manifest) do
+      sources = Map.new(elem(manifest, 2), fn {file, record} -> {file, source(record)} end)
+      {:ok, %{sources: sources, externals: externals(sources)}}
+    else
+      {:error, "unknown compile manifest shape on Elixir #{System.version()}"}
+    end
+  end
+
+  defp known_shape?({@version, _, records, _, _, _, _, _, _, _, _}) when is_map(records),
+    do: Enum.all?(Map.values(records), &match?({:source, _, _, _, _, _, _, _, _, _, _, _}, &1))
+
+  defp known_shape?(_manifest), do: false
+
+  defp source(
+         {:source, _size, _mtime, _digest, compile, export, runtime, _env, external, _, _,
+          modules}
+       ) do
+    %{
+      modules: modules,
+      compile: compile,
+      export: export,
+      runtime: runtime,
+      external: Enum.map(external, fn {path, _stat, _digest} -> path end)
+    }
+  end
+
+  defp externals(sources) do
+    for {file, %{external: external}} <- sources, path <- external, reduce: %{} do
+      acc -> Map.update(acc, path, [file], &[file | &1])
+    end
+  end
+end
+
+defmodule BreakServer do
+  @moduledoc false
+
+  alias BreakServer.Manifest
+
+  # What `mix test` 1.20 requires test files with (lib/mix/compilers/test.ex).
+  @test_options [docs: false, debug_info: false, infer_signatures: false]
+
+  def main(argv) do
+    with :ok <- check_arguments(argv),
+         {:ok, manifest} <-
+           Manifest.load(Path.join(Mix.Project.manifest_path(), "compile.elixir")) do
+      # Before anything slow: a parent gone while the test helper loads ends
+      # the server too. Not before the checks, whose exit 1 EOF would race.
+      BreakServer.Stdin.watch(self())
+      start = start(manifest)
+      IO.puts("@@break-check ready")
+      loop(start)
+    else
+      {:error, message} ->
+        IO.puts(:stderr, message)
+        System.halt(1)
+    end
+  end
+
+  defp check_arguments(argv) do
+    case Enum.reject(argv, &(&1 == "--warnings-as-errors")) do
+      [] -> :ok
+      [argument | _] -> {:error, "unknown argument: #{argument}"}
+    end
+  end
+
+  # Loads the test helper as `mix test` does, with no at-exit run, and
+  # records what each request goes back to.
+  defp start(manifest) do
+    Code.compiler_options(ignore_module_conflict: true)
+    Application.ensure_loaded(:ex_unit)
+    Application.put_env(:ex_unit, :autorun, false)
+    Code.require_file("test/test_helper.exs")
+    ExUnit.configure(seed: 0)
+    %{md5s: md5s(manifest), ex_unit: Application.get_all_env(:ex_unit)}
+  end
+
+  defp md5s(%{sources: sources}) do
+    for {_file, %{modules: modules}} <- sources, module <- modules, into: %{} do
+      {:module, ^module} = Code.ensure_loaded(module)
+      {module, module.module_info(:md5)}
+    end
+  end
+
+  defp loop(start) do
+    receive do
+      {:request, line} ->
+        %{"id" => id, "tests" => tests, "changed" => []} = JSON.decode!(line)
+        status = run_tests(tests)
+        restore_ex_unit(start.ex_unit)
+        # A test's output without a final newline would swallow the done line.
+        IO.write("\n")
+        IO.puts("@@break-check done #{id} #{status}")
+        loop(start)
+    end
+  end
+
+  # 1 when `mix test` would exit non-zero: a failed or an invalid test.
+  defp run_tests(tests) do
+    Code.unrequire_files(Enum.map(tests, &Path.expand/1))
+    {:ok, _modules, _diagnostics} = require_tests(tests)
+    %{failures: failures} = ExUnit.run()
+    if failures > 0, do: 1, else: 0
+  end
+
+  defp require_tests(tests) do
+    previous = Code.compiler_options(@test_options)
+
+    try do
+      Kernel.ParallelCompiler.require(tests, return_diagnostics: true)
+    after
+      Code.compiler_options(previous)
+    end
+  end
+
+  # A test file's after_suite callbacks and configure calls end with its run.
+  defp restore_ex_unit(start) do
+    for {key, _value} <- Application.get_all_env(:ex_unit),
+        not Keyword.has_key?(start, key),
+        do: Application.delete_env(:ex_unit, key)
+
+    Application.put_all_env(ex_unit: start)
+  end
+end
+
+BreakServer.main(System.argv())
