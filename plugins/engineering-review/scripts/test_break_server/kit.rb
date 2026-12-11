@@ -114,13 +114,16 @@ module BreakServerKit
     end
 
     # Check 1: each break's verdict and failing names, run cold, on tests
-    # green before their breaks.
+    # green before their breaks. Every expected verdict comes from these
+    # runs: a command that can't run leaves the kit unable to.
     def cold_verdicts
       red = @breaks.map(&:tests).uniq.reject { @worker.run(_1, changed: []).passed? }
       verdicts = @breaks.to_h { [_1, broken_verdict(_1)] }
       unsure = verdicts.values.select { _1.result == :inconclusive }
       report("cold verdicts", red.map { "#{_1.join(", ")} not green before their breaks" } + unsure.map { "#{_1.brk.name} #{describe(_1)}" })
       verdicts
+    rescue SystemCallError => error
+      raise BreakCheck::Refused, "cannot run the tests: #{error.message}"
     end
 
     # Checks 2 and 3 on one raw server: ready once, before any done line, and

@@ -72,7 +72,16 @@ class KitRefusalTest < Minitest::Test
     end
   end
 
-  def files(fields = FakeProfile.fields(server: true))
+  # The cold runs give the expected verdicts: without them, the kit could
+  # not run.
+  def test_a_test_command_that_cannot_run_is_refused
+    with_repo(files(FakeProfile.fields(server: true).merge("command" => ["/nonexistent/tests", "{files}"]))) do |root|
+      assert_equal [2, "cannot run the tests: No such file or directory - /nonexistent/tests\n"], kit("--root", root, "--profile", "fake")
+      refute File.exist?(".breaks/child"), "a process is still tracked"
+    end
+  end
+
+  def files(fields =FakeProfile.fields(server: true))
     {"lib/a.ex" => "mode=pass\nx = 1\n", "test/a_test.exs" => "test", "kit.json" => KIT_JSON,
      "breaks.json" => JSON.generate([brk(from: "x = 1", to: "x = 2").to_h]),
      ".break-check.json" => RepoHelper.settings({"fake" => fields})}

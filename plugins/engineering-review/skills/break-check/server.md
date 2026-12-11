@@ -76,4 +76,4 @@ The kit, `scripts/test_break_server/kit.rb` in this plugin, checks the protocol 
 
    The kit runs one server at a time. A server that can't start fails every server check with `server didn't start (<reason>)`: run it by hand, as in Start.
 
-Done when the kit exits 0 on a copy of the fixture. It exits 1 when a check failed, and 2 when it could not run (a bad `kit.json`, a profile with no server, a swap that misses, a partition another break check holds).
+Done when the kit exits 0 on a copy of the fixture. It exits 1 when a check failed, and 2 when it could not run (a bad `kit.json`, a profile with no server, a swap that misses, a partition another break check holds, a test command that can't run).
