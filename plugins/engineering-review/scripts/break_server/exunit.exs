@@ -33,16 +33,18 @@ defmodule BreakServer.Manifest do
 
   @doc """
   Reads mix's compile manifest at `path`: each source file's modules, its
-  compile, export and runtime references, and its external resources; and
-  for each external resource, the source files that read it. A shape this
-  server doesn't know is an error naming the running Elixir version.
+  compile, export and runtime references, and its external resources; for
+  each external resource, the source files that read it; and a graph from
+  each module to the modules of every source file whose references name
+  it. A shape this server doesn't know is an error naming the running
+  Elixir version.
   """
   def load(path) do
     manifest = path |> File.read!() |> :erlang.binary_to_term()
 
     if known_shape?(manifest) do
       sources = Map.new(elem(manifest, 2), fn {file, record} -> {file, source(record)} end)
-      {:ok, %{sources: sources, externals: externals(sources)}}
+      {:ok, %{sources: sources, externals: externals(sources), dependents: dependents(sources)}}
     else
       {:error, "unknown compile manifest shape on Elixir #{System.version()}"}
     end
@@ -71,24 +73,46 @@ defmodule BreakServer.Manifest do
       acc -> Map.update(acc, path, [file], &[file | &1])
     end
   end
+
+  defp dependents(sources) do
+    graph = :digraph.new()
+
+    for {_file, source} <- sources,
+        reference <- Enum.uniq(source.compile ++ source.export ++ source.runtime),
+        module <- source.modules do
+      :digraph.add_vertex(graph, reference)
+      :digraph.add_vertex(graph, module)
+      :digraph.add_edge(graph, reference, module)
+    end
+
+    graph
+  end
 end
 
 defmodule BreakServer.Plan do
   @moduledoc false
 
   @doc """
-  The batches of source files a request's `changed` paths make mix compile,
-  each batch compiled after the one before: a manifest source compiles
-  itself, an external resource the sources that read it. A path that is
-  neither is `{:cold, reason}`: only a cold run can say what it changes.
-  So is a file defining one of `replaced`, the modules the server can't
-  put back as they were at its start.
+  `{:ok, batches}`: the source files a request's `changed` paths make mix
+  compile, at least, each batch compiled after the one before. A manifest
+  source is changed itself, an external resource changes the sources that
+  read it; the changed files come first. Then every file with a compile or
+  export reference to a stale module, each batch holding the files that
+  read no module of a file still waiting. A stale module is a changed
+  file's, or one whose file references a stale one at compile time,
+  through its exports or at runtime.
+
+  `{:cold, reason}`, as only a cold run can say what the change does, for a
+  path that is no source and no external resource, a file to compile that
+  defines one of `replaced` (the modules the server can't put back as they
+  were at its start), or a compile cycle: a changed file, or a round of
+  waiting files, each reading a module of a file still waiting.
   """
-  def files(%{sources: sources, externals: externals}, changed, replaced) do
+  def files(%{sources: sources, externals: externals} = manifest, changed, replaced) do
     touched = Map.new(changed, &{&1, sources_touched(&1, sources, externals)})
 
     case Enum.find(changed, &(touched[&1] == [])) do
-      nil -> batch(changed |> Enum.flat_map(&touched[&1]) |> Enum.uniq(), sources, replaced)
+      nil -> changed |> Enum.flat_map(&touched[&1]) |> Enum.uniq() |> plan(manifest, replaced)
       path -> {:cold, "#{path} is not a source mix compiles"}
     end
   end
@@ -98,12 +122,67 @@ defmodule BreakServer.Plan do
     itself ++ Map.get(externals, path, [])
   end
 
-  defp batch(files, sources, replaced) do
+  defp plan(changed, %{sources: sources} = manifest, replaced) do
+    stale = stale_modules(changed, manifest)
+    waiting = Enum.sort(for {file, source} <- sources, reads?(source, stale), do: file) -- changed
+
+    with :ok <- none_replaced(changed ++ waiting, sources, replaced),
+         :ok <- changed_first(changed, waiting, sources),
+         {:ok, later} <- rounds(waiting, sources) do
+      {:ok, [changed | later]}
+    end
+  end
+
+  # Mix's closure, with export references always counted: a file that
+  # references a stale module makes every module it defines stale.
+  defp stale_modules(changed, %{sources: sources, dependents: dependents}) do
+    changed
+    |> Enum.flat_map(&sources[&1].modules)
+    |> :digraph_utils.reachable(dependents)
+    |> MapSet.new()
+  end
+
+  # Whether the source's compile or export references name one of `modules`.
+  # Mix leaves a file's own modules out of its references.
+  defp reads?(%{compile: compile, export: export}, modules),
+    do: Enum.any?(compile ++ export, &MapSet.member?(modules, &1))
+
+  defp none_replaced(files, sources, replaced) do
     case Enum.find(Enum.flat_map(files, &sources[&1].modules), &MapSet.member?(replaced, &1)) do
-      nil -> {:ok, [files]}
+      nil -> :ok
       module -> {:cold, "#{inspect(module)} was not loaded from its beam at start"}
     end
   end
+
+  # Compiling a file before, or in the same batch as, a module it reads gives
+  # it the module as it was, already loaded, so the changed files, then each
+  # round, read no module of another file still waiting.
+  defp changed_first(changed, waiting, sources) do
+    waiting_modules = modules(waiting, sources)
+
+    if Enum.any?(changed, &reads?(sources[&1], waiting_modules)),
+      do: cycle(changed ++ waiting),
+      else: :ok
+  end
+
+  defp rounds([], _sources), do: {:ok, []}
+
+  defp rounds(waiting, sources) do
+    waiting_modules = modules(waiting, sources)
+
+    case Enum.split_with(waiting, &(not reads?(sources[&1], waiting_modules))) do
+      {[], _waiting} ->
+        cycle(waiting)
+
+      {ready, still_waiting} ->
+        with {:ok, later} <- rounds(still_waiting, sources), do: {:ok, [ready | later]}
+    end
+  end
+
+  defp modules(files, sources),
+    do: for(file <- files, module <- sources[file].modules, into: MapSet.new(), do: module)
+
+  defp cycle(files), do: {:cold, "compile cycle among #{Enum.join(files, ", ")}"}
 end
 
 defmodule BreakServer.Restore do
@@ -318,12 +397,14 @@ defmodule BreakServer do
         Restore.call(start_md5s, Enum.uniq(new ++ moved))
 
       [module | _] ->
-        {:leak, "cannot put #{inspect(module)} back: #{change(module, now)}"}
+        {:leak, "cannot put #{inspect(module)} back: #{helper_loss_reason(module, now)}"}
     end
   end
 
-  defp change(module, now) when is_map_key(now, module), do: "its md5 differs from the start"
-  defp change(_module, _now), do: "it was compiled in memory and is gone"
+  defp helper_loss_reason(module, now) when is_map_key(now, module),
+    do: "its md5 differs from the start"
+
+  defp helper_loss_reason(_module, _now), do: "it was compiled in memory and is gone"
 
   # 1 when `mix test` would exit non-zero: a failed or an invalid test, or a
   # test file that doesn't compile.

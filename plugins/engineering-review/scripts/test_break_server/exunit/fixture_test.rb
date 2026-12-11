@@ -20,7 +20,9 @@ class FixtureTest < Minitest::Test
       "counter starts at ten" => [:caught, ["test a new tally counts from zero (BreakFixture.TallyTest)"]],
       "greeting grows" => [:caught, ["test greets (BreakFixture.GreetingTest)"]],
       "sample grows" => [:caught, ["test sample is three (BreakFixture.FixturesTest)"]],
-      "left sides grow" => [:caught, ["test both sides are two (BreakFixture.PairTest)"]]
+      "left sides grow" => [:caught, ["test both sides are two (BreakFixture.PairTest)"]],
+      "platforms drop vercel for the report" => [:caught, ["test the report lists every platform (BreakFixture.ReportTest)"]],
+      "counter starts at ten for the census" => [:caught, ["test the census view counts from zero (BreakFixture.CensusTest)"]]
     }],
     "cold_breaks.json" => ["exunit", {
       "base value grows" => [:caught, ["test every cycle module takes the base value (BreakFixture.CycleTest)"]]

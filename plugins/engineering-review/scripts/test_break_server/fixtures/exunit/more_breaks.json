@@ -43,5 +43,23 @@
     "tests": [
       "test/pair_test.exs"
     ]
+  },
+  {
+    "name": "platforms drop vercel for the report",
+    "file": "lib/break_fixture/platforms.ex",
+    "from": "[:fly, :vercel]",
+    "to": "[:fly]",
+    "tests": [
+      "test/report_test.exs"
+    ]
+  },
+  {
+    "name": "counter starts at ten for the census",
+    "file": "lib/break_fixture/counter.ex",
+    "from": "count: 0",
+    "to": "count: 10",
+    "tests": [
+      "test/census_test.exs"
+    ]
   }
 ]
