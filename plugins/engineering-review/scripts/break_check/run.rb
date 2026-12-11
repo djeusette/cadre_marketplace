@@ -32,7 +32,7 @@ module BreakCheck
 
     def call(breaks)
       with_traps do
-        @workspace.lock_and_recover do
+        @workspace.lock_and_recover(recovery: -> { @workers.flat_map(&:prepare) }) do
           problems = Breaks.problems(breaks, root: @root) + @ledger.name_conflicts(breaks)
           raise Refused, problems.join("\n") if problems.any?
 

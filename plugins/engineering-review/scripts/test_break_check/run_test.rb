@@ -222,6 +222,27 @@ class RunTest < Minitest::Test
     end
   end
 
+  # A worker puts back what a killed run left in it: the tree's restores
+  # are its worker's, announced once.
+  def test_a_leftover_journal_is_restored_through_the_worker
+    with_repo(FILES) do |root|
+      write("#{root}/.breaks/journal/1.json",
+        JSON.generate(path: "lib/a.ex", content: "mode=pass\n", broken: Digest::SHA256.hexdigest("mode=garbage\n")))
+      File.write("lib/a.ex", "mode=garbage\n")
+      prepare = BreakCheck::TreeWorker.instance_method(:prepare)
+      prepared = []
+      BreakCheck::TreeWorker.define_method(:prepare) { prepare.bind_call(self).tap { prepared << _1 } }
+
+      out = StringIO.new
+      run_breaks([mode_break("fail")], out:)
+
+      assert_equal [["lib/a.ex"]], prepared
+      assert_equal 1, out.string.scan("RESTORED lib/a.ex FROM A KILLED RUN").size
+    ensure
+      BreakCheck::TreeWorker.define_method(:prepare, prepare) if prepare
+    end
+  end
+
   def test_a_ledger_line_is_written_before_the_next_break_starts
     with_repo(FILES) do
       outcomes = run_breaks([mode_break("fail"), mode_break("count_ledger", file: "lib/b.ex")])

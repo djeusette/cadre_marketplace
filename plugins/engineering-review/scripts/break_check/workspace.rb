@@ -20,15 +20,17 @@ module BreakCheck
     end
 
     # Takes the lock, then puts back whatever a killed run left broken, so
-    # the block never reads a file that still holds a break. The OS drops a
+    # the block never reads a file that still holds a break. `recovery`
+    # does the putting back and returns the files it restored: by default
+    # this workspace's `recover`, for a run its workers'. The OS drops a
     # flock when its process dies: a killed run never locks the next one out.
-    def lock_and_recover
+    def lock_and_recover(recovery: method(:recover))
       FileUtils.mkdir_p(@dir)
       File.open(File.join(@dir, "lock"), File::RDWR | File::CREAT) do |file|
         raise Locked, "another break check is running in #{@root}" unless file.flock(File::LOCK_EX | File::LOCK_NB)
 
         name_left_child
-        recover.each { @out.puts "RESTORED #{_1} FROM A KILLED RUN" }
+        recovery.call.each { @out.puts "RESTORED #{_1} FROM A KILLED RUN" }
         yield
       end
     end
