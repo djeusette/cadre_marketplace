@@ -375,7 +375,7 @@ defmodule BreakServer do
       md5s: md5s,
       replaced: replaced(md5s),
       warnings_as_errors: warnings_as_errors,
-      ex_unit: Application.get_all_env(:ex_unit)
+      app_envs: loaded_app_envs()
     }
   end
 
@@ -406,7 +406,7 @@ defmodule BreakServer do
       {:request, line} ->
         %{"id" => id, "tests" => tests, "changed" => changed} = JSON.decode!(line)
         status = answer(start, tests, changed)
-        restore_ex_unit(start.ex_unit)
+        restore_app_envs(start.app_envs)
         # A test's output without a final newline would swallow the done line.
         IO.write("\n")
         IO.puts("@@break-check done #{id} #{status}")
@@ -593,13 +593,22 @@ defmodule BreakServer do
     end
   end
 
-  # A test file's after_suite callbacks and configure calls end with its run.
-  defp restore_ex_unit(start) do
-    for {key, _value} <- Application.get_all_env(:ex_unit),
-        not Keyword.has_key?(start, key),
-        do: Application.delete_env(:ex_unit, key)
+  # Each loaded application's env, once the test helper has run.
+  defp loaded_app_envs do
+    for {app, _description, _version} <- Application.loaded_applications(),
+        into: %{},
+        do: {app, Application.get_all_env(app)}
+  end
 
-    Application.put_all_env(ex_unit: start)
+  # What a request set in those envs ends with it: a test's put_env, a test
+  # file's after_suite callbacks and its ExUnit.configure calls.
+  defp restore_app_envs(start) do
+    for {app, app_env} <- start,
+        {key, _value} <- Application.get_all_env(app),
+        not Keyword.has_key?(app_env, key),
+        do: Application.delete_env(app, key)
+
+    Application.put_all_env(Map.to_list(start))
   end
 end
 

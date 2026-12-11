@@ -35,7 +35,8 @@ class FixtureTest < Minitest::Test
       "add renamed" => [:doesnt_compile, []]
     }],
     "extra_breaks.json" => ["exunit", {
-      "extra module" => [:caught, ["test no extra module (BreakFixture.ExtraTest)"]]
+      "extra module" => [:caught, ["test no extra module (BreakFixture.ExtraTest)"]],
+      "fast branch" => [:not_caught, []]
     }]
   }.freeze
 

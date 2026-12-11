@@ -120,7 +120,7 @@ It exits, a death the runner reruns cold, when it can't put a module back: a bea
 
 Its output differs from a cold run's in lines no verdict reads: a warning's location line names the app and its version, such as `(break_fixture 0.1.0)`, since the app is loaded; a test file that doesn't compile prints no `Running ExUnit with seed` line before its error; and the `Running ExUnit` line shows the `max_cases` a test file's own `ExUnit.configure` sets.
 
-Its limits:
+After each request it puts back the modules the request changed and the env of every application loaded at its start, as the test helper left them. Its limits:
 
-- State a dependency keeps in its own processes or ETS between requests, such as Mimic's record of the modules it copied, isn't reset. When it turns a closing run or a baseline red, that chunk's breaks run cold.
+- It resets nothing else a request leaves behind: `:persistent_term`, `Logger.configure`, the env of an application loaded after its start, ETS tables and process state of the app and its dependencies (such as Mimic's record of the modules it copied), a module mix didn't build that a test loads from a file other than its own beam (`:code.load_binary/3`). Such a leak reaches the next request. It can turn a closing run or a baseline red, which sends that chunk's breaks cold; it can also make a break read `caught` that a cold run doesn't catch, and the closing run, which passes, records the proof. Run `--cold` on a suite whose tests leave such state set.
 - It reads the manifest once at start, so a reference a break itself adds doesn't order the compile: a file whose compile-time code reaches another only through that new reference can compile before it.

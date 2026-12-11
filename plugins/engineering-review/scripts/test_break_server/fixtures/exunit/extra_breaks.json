@@ -7,5 +7,14 @@
     "tests": [
       "test/extra_test.exs"
     ]
+  },
+  {
+    "name": "fast branch",
+    "file": "lib/break_fixture/flag.ex",
+    "from": "      n + n",
+    "to": "      n + n + 1",
+    "tests": [
+      "test/flag_test.exs"
+    ]
   }
 ]

@@ -30,6 +30,19 @@ class RestoreTest < Minitest::Test
     assert_equal :passed, after.status, after.output
   end
 
+  # flag_test.exs's second test sets :fast and leaves it set. Cold, its
+  # first test runs before it, under seed 0, so never takes the :fast branch.
+  def test_an_application_setting_a_request_left_is_gone_after_it
+    worker = server(compiled_copy)
+    brk = fixture_break("fast branch", file: "extra_breaks.json")
+    baseline = green(worker, brk.tests)
+
+    outcome = verdict(worker, brk, "exunit")
+
+    assert_equal :passed, baseline.status, baseline.output
+    assert_equal :not_caught, outcome.result, outcome.reason
+  end
+
   # The compile fails after defining the module, so only memory knows it.
   def test_a_module_a_failed_compile_defined_is_gone
     worker = server(compiled_copy)
