@@ -10,29 +10,38 @@ module BreakCheck
   class ServerProcess
     attr_reader :pid, :stdin
 
-    # Spawns `command`, `[env, program, *args]`. An exception before the
-    # spawned server is tracked, an interrupt included, stops it before it
-    # leaves: no caller holds it yet.
-    def initialize(command, root:, children:)
+    # Not spawned yet: a caller holds it before any process exists, so it can
+    # stop the server whatever cuts a spawn short.
+    def initialize(root:, children:)
+      @root = root
       @children = children
+    end
+
+    # Spawns `command`, `[env, program, *args]`, and returns self. An
+    # exception before it returns, an interrupt included, stops the server.
+    # The server's pipe ends are closed here, not in an ensure: an exception
+    # raised in an ensure skips the rescue.
+    def spawn(command)
       env, program, *args = command
       server_stdin, @stdin = IO.pipe
       @output, server_output = IO.pipe(Encoding::UTF_8)
       # [program, program]: a command of one string never runs through the shell.
-      @pid = Process.spawn(env, [program, program], *args, in: server_stdin, out: server_output, err: server_output, pgroup: true, chdir: root)
+      @pid = Process.spawn(env, [program, program], *args, in: server_stdin, out: server_output, err: server_output, pgroup: true, chdir: @root)
+      server_stdin.close
+      server_output.close
       @children.add(@pid)
       @lines = Queue.new
       @reader = Thread.new do
         @output.each_line { @lines << _1.scrub }
         @lines.close
       end
+      self
     rescue Exception
+      server_stdin&.close
+      server_output&.close
       @children.stop(@pid) if @pid
       release
       raise
-    ensure
-      server_stdin&.close
-      server_output&.close
     end
 
     def alive? = !@pid.nil?

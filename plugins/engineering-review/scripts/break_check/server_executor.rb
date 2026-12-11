@@ -23,15 +23,18 @@ module BreakCheck
       @profile = profile
       @root = root
       @children = children
+      # Never nil: an unspawned server is not alive and holds nothing.
+      @server = ServerProcess.new(root:, children:)
     end
 
     def server? = true
 
-    def alive? = !@server.nil? && @server.alive?
+    def alive? = @server.alive?
 
     def start
       guarded do
-        @server = ServerProcess.new(@profile.server.command.call, root: @root, children: @children)
+        @server = ServerProcess.new(root: @root, children: @children)
+        @server.spawn(@profile.server.command.call)
         await_ready
         self
       end
@@ -73,7 +76,7 @@ module BreakCheck
     def guarded
       yield
     rescue Exception
-      @server.stop if @server&.unreaped?
+      @server.stop if @server.unreaped?
       release
       raise
     end
@@ -145,7 +148,7 @@ module BreakCheck
       TestRun.new(output:, status:)
     end
 
-    def release = @server&.release
+    def release = @server.release
 
     def exit_reason(status) = status.exitstatus || "signal #{status.termsig}"
   end

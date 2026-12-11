@@ -241,7 +241,7 @@ module BreakServerKit
     def initialize(settings, root, children)
       @settings = settings
       @seen = []
-      @server = BreakCheck::ServerProcess.new(settings.command.call, root:, children:)
+      @server = BreakCheck::ServerProcess.new(root:, children:).spawn(settings.command.call)
     rescue SystemCallError => error
       raise BreakCheck::NotStarted, error.message
     end

@@ -472,6 +472,36 @@ class ServerExecutorTest < Minitest::Test
     end
   end
 
+  # Children interrupted once the server is tracked, and again as the spawn's
+  # own cleanup starts to stop it: the server is still the executor's to stop.
+  class InterruptedInSpawnCleanup < BreakCheck::Children
+    attr_reader :spawned
+
+    def add(pid)
+      @spawned = pid
+      super
+      raise Interrupt
+    end
+
+    def stop(pid)
+      return super if @interrupted
+
+      @interrupted = true
+      raise Interrupt
+    end
+  end
+
+  def test_a_start_whose_own_cleanup_is_interrupted_still_stops_the_server
+    with_repo(fake_files("pass")) do |root|
+      children = InterruptedInSpawnCleanup.new(root)
+
+      assert_raises(Interrupt) { server_over(children, timeout: 2).start }
+
+      assert group_gone?(children.spawned), "the server outlived its interrupted start"
+      assert_empty children.pids
+    end
+  end
+
   def test_a_restart_interrupted_before_the_server_is_tracked_stops_it
     with_repo(fake_files("pass")) do |root|
       children = InterruptedOnSecondTracking.new(root)
