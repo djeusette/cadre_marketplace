@@ -57,9 +57,10 @@ module ExunitHelper
         text = text.byteslice(written..)
       end
     end
-    stdin.close
   rescue Errno::EPIPE
     nil
+  ensure
+    stdin.close
   end
 
   def self.read(process, deadline)
@@ -70,10 +71,17 @@ module ExunitHelper
     output
   end
 
-  # Waits for the next whole second. Mix sees a source as changed only when
-  # its mtime, to the second, is later than the second of its last compile,
-  # so a swap in that same second would leave the old beam in place.
-  def self.next_second = sleep(1.01 - (Time.now.to_f % 1.0))
+  # Mix sees a source as changed only when its mtime, to the second, is later
+  # than the second of its last compile, so a swap in that same second would
+  # leave the old beam in place. `touched` notes when a copy was last
+  # compiled or run; `settle` waits, only if it must, for a later second.
+  TOUCHED = {}
+
+  def self.touched(root) = TOUCHED[root] = Time.now.to_i
+
+  def self.settle(root)
+    sleep(1.01 - (Time.now.to_f % 1.0)) if TOUCHED[root] == Time.now.to_i
+  end
 
   def self.require_elixir
     output, = run_capped(["elixir", "-e", "IO.write System.version"], chdir: Dir.tmpdir)
@@ -91,12 +99,13 @@ module ExunitHelper
     output, status = run_capped(%w[mix compile], chdir: root, env: {"MIX_ENV" => "test"}, timeout: 120)
     raise "the fixture does not compile (#{status}):\n#{output}" unless status.success?
 
-    next_second
+    touched(root)
     root
   end
 
   def self.remove_copy(root)
     COPIES.delete(root)
+    TOUCHED.delete(root)
     FileUtils.rm_rf(root)
   end
 
@@ -145,7 +154,12 @@ module ExunitHelper
   end
 
   # The TestRun of the break on `worker`: swapped, then its tests run.
-  def broken_run(worker, brk) = worker.swap(brk) { worker.run(brk.tests, changed: [brk.file]) }
+  def broken_run(worker, brk)
+    ExunitHelper.settle(worker.root)
+    worker.swap(brk) { worker.run(brk.tests, changed: [brk.file]) }
+  ensure
+    ExunitHelper.touched(worker.root)
+  end
 
   # The Outcome of the break's run. `profile` is a Profile or its name.
   def verdict(worker, brk, profile)
@@ -206,7 +220,6 @@ module ExunitHelper
   ensure
     worker&.close
     children&.stop_all
-    ExunitHelper.next_second
   end
 
   # Stops the servers this test started, those on `root` only when given.
