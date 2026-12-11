@@ -1,0 +1,5 @@
+[
+  {"name": "add subtracts", "file": "lib/calc.rb", "from": "a + b", "to": "a - b", "tests": ["test/calc_test.rb"]},
+  {"name": "zero is positive", "file": "lib/calc.rb", "from": "n > 0", "to": "n >= 0", "tests": ["test/calc_test.rb"]},
+  {"name": "add loses its parenthesis", "file": "lib/calc.rb", "from": "def self.add(a, b)", "to": "def self.add(a, b", "tests": ["test/calc_test.rb"]}
+]

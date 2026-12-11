@@ -32,6 +32,7 @@ module FakeTests
     # exit never sees one.
     when "big" then [("x" * 99 + "\n") * 10_000 + "  1) test big (ATest)\n", 1]
     when "names_but_pass" then ["  1) test big (ATest)\n3 tests, 0 failures\n", 0]
+    when "two_failures" then ["  1) test a (ATest)\n  2) test b (ATest)\n", 1]
     when "fail_utf8" then ["  1) test a → b (ATest)\n", 1]
     when "bad_bytes" then ["\xFF\n".b + "  1) test big (ATest)\n", 1]
     when "lock_file"

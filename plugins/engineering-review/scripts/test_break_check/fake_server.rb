@@ -22,6 +22,16 @@ when "infra"
   sleep
 when "exit" then exit 3
 when "crash" then Process.kill("KILL", Process.pid)
+# Ready, with its stdin closed: a request finds no reader.
+when "close_stdin"
+  # Ruby keeps fd 0 open on close: reopening it drops the pipe.
+  $stdin.reopen(File::NULL)
+  puts "@@break-check ready"
+  sleep
+# A line that is not UTF-8, then as normal.
+when "bad_bytes_start" then $stdout.write("\xFF\n".b)
+# Ready twice, then as normal.
+when "ready_twice" then puts "@@break-check ready"
 # Ready, then never reads a request.
 when "deaf"
   puts "@@break-check ready"
@@ -56,6 +66,8 @@ Thread.new do
   $stdin.each_line { requests << JSON.parse(_1) }
   # A sleeping thread keeps the main one's wait for a request from reading
   # as a deadlock.
+  # A server may take a while to end once its stdin is closed.
+  sleep 1 if start == "slow_stop"
   start == "ignore_eof" ? sleep : exit!(0)
 end
 
@@ -133,6 +145,8 @@ loop do
   else
     before, answer_as = SERVER_MODES.fetch(mode, ["", mode])
     output, status = FakeTests.run(answer_as, tests)
+    # A server may name its failures in another order than a cold run.
+    output = output.lines.reverse.join if mode == "two_failures"
     print before, output
     mode == "crlf" ? print("@@break-check done #{id} #{status}\r\n") : done(id, status)
   end

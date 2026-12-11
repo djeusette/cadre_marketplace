@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "minitest": {
+      "command": ["ruby", "-e", "ARGV.each { require File.expand_path(_1) }", "{files}"],
+      "env": { "LANG": "en_US.UTF-8", "SEED": "0" },
+      "failing_test": "^\\s+\\d+\\) (?:Failure|Error):\\n(\\S+#test_\\w+)",
+      "compile_error": "SyntaxError",
+      "timeout": 60,
+      "watched": ["lib"],
+      "noise": "\\A\\s*(?:#.*|end|)\\s*\\z"
+    }
+  }
+}
