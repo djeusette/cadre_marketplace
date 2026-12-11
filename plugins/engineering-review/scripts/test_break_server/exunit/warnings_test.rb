@@ -124,7 +124,8 @@ class WarningsTest < Minitest::Test
   end
 
   # AbsentCaller calls a module no file defines; the project's
-  # no_warn_undefined keeps that call quiet in mix's compile.
+  # no_warn_undefined keeps that call quiet in mix's compile, not in the
+  # test files mix test compiles, which its test calls too.
   def test_with_the_flag_the_projects_other_elixirc_options_hold_as_cold
     brk = BreakCheck::Break.new(name: "absent caller grows", file: "lib/break_fixture/absent_caller.ex",
       from: "n + 1", to: "n + 2", tests: ["test/absent_caller_test.exs"])
@@ -139,7 +140,10 @@ class WarningsTest < Minitest::Test
         cold = BreakCheck::Classification.call(load_profile(cold_root, "exunit_strict", {}), brk, cold_run)
 
         assert_equal :caught, served.result, run.output
-        refute_includes run.output, "BreakFixture.Absent.call/0 is undefined"
+        [run, cold_run].each do |compiled|
+          assert_includes compiled.output, "└─ test/absent_caller_test.exs:"
+          refute_includes compiled.output, "└─ lib/break_fixture/absent_caller.ex:"
+        end
         assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
       end
     end
@@ -191,7 +195,10 @@ class WarningsTest < Minitest::Test
       defmodule BreakFixture.AbsentCallerTest do
         use ExUnit.Case, async: true
 
-        test "next adds one", do: assert(BreakFixture.AbsentCaller.next(1) == 2)
+        test "next adds one" do
+          if System.get_env("BREAK_FIXTURE_NEVER"), do: BreakFixture.Absent.call()
+          assert BreakFixture.AbsentCaller.next(1) == 2
+        end
       end
     EXS
     output, status = run_capped(%w[mix compile], chdir: root, env: {"MIX_ENV" => "test"}, timeout: 120)
