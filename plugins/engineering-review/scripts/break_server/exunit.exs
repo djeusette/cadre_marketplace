@@ -8,21 +8,20 @@
 defmodule BreakServer.Stdin do
   @moduledoc false
 
-  # Sends each stdin line to `main` as `{:request, line}`. EOF halts the VM
-  # whatever `main` is doing, so a server whose runner is gone never lingers.
-  def watch(main), do: spawn(fn -> read(main) end)
+  # Sends each stdin line to `main` as `{:request, line}`. The end of stdin,
+  # EOF or a read error, halts the VM whatever `main` is doing, so a server
+  # whose runner is gone never lingers. Linked: a watcher that dies ends
+  # `main` too, rather than leave it waiting on a stdin nobody reads.
+  def watch(main), do: spawn_link(fn -> read(main) end)
 
   defp read(main) do
     case IO.read(:stdio, :line) do
-      :eof ->
-        System.halt(0)
-
-      {:error, _reason} ->
-        System.halt(1)
-
-      line ->
+      line when is_binary(line) ->
         send(main, {:request, line})
         read(main)
+
+      _end_of_stdin ->
+        System.halt(0)
     end
   end
 end
@@ -79,7 +78,8 @@ defmodule BreakServer do
 
   alias BreakServer.Manifest
 
-  # What `mix test` 1.20 requires test files with (lib/mix/compilers/test.ex).
+  # What `mix test` 1.20 requires test files with, under the project's own
+  # `test_elixirc_options` (lib/mix/compilers/test.ex).
   @test_options [docs: false, debug_info: false, infer_signatures: false]
 
   def main(argv) do
@@ -146,7 +146,8 @@ defmodule BreakServer do
   end
 
   defp require_tests(tests) do
-    previous = Code.compiler_options(@test_options)
+    project_options = Mix.Project.config()[:test_elixirc_options] || []
+    previous = Code.compiler_options(Keyword.merge(@test_options, project_options))
 
     try do
       Kernel.ParallelCompiler.require(tests, return_diagnostics: true)

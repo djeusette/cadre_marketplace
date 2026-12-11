@@ -9,6 +9,22 @@ class StartTest < Minitest::Test
   MIX_TEST = {"MIX_ENV" => "test"}.freeze
   MANIFEST = "_build/test/lib/break_fixture/.mix/compile.elixir".freeze
 
+  # The Elixir code of a tuple: the elements `head` gives, then `empty`
+  # empty lists.
+  def self.tuple(head, empty) = "List.to_tuple([#{head} | List.duplicate([], #{empty})])"
+
+  # Each an Elixir term the manifest is overwritten with: off by one thing
+  # from the shape the server knows, an 11-tuple of 35 whose third element
+  # maps each source file to a 12-tuple tagged :source.
+  UNKNOWN_SHAPES = {
+    "an older version" => "{34, %{}, %{}}",
+    "too short" => "{35, %{}, %{}}",
+    "version 34 at full length" => tuple("34, %{}, %{}", 8),
+    "sources not a map" => tuple("35, %{}, []", 8),
+    "a source not tagged source" => tuple(%(35, %{}, %{"lib/a.ex" => #{tuple(":sauce", 11)}}), 8),
+    "a source one field short" => tuple(%(35, %{}, %{"lib/a.ex" => #{tuple(":source", 10)}}), 8)
+  }.freeze
+
   def test_it_says_ready_and_runs_a_green_request
     worker = server(compiled_copy)
 
@@ -21,7 +37,8 @@ class StartTest < Minitest::Test
     assert_includes run.output, result
   end
 
-  def test_a_red_request_answers_one
+  # The second request requires the same test file again and runs it again.
+  def test_a_red_request_answers_one_each_time
     fresh_copy do |root|
       ExunitHelper.settle(root)
       calc = File.join(root, "lib/break_fixture/calc.ex")
@@ -29,11 +46,41 @@ class StartTest < Minitest::Test
       output, status = run_capped(%w[mix compile], chdir: root, env: MIX_TEST, timeout: 120)
       ExunitHelper.touched(root)
       assert_predicate status, :success?, output
+      worker = server(root)
 
-      run = green(server(root), ["test/calc_test.exs"])
+      first = green(worker, ["test/calc_test.exs"])
+      second = green(worker, ["test/calc_test.exs"])
 
-      assert_equal :failed, run.status, run.output
-      assert_includes run.output, "add sums → total"
+      [first, second].each do |run|
+        assert_equal :failed, run.status, run.output
+        assert_includes run.output, "add sums → total"
+      end
+    end
+  end
+
+  def test_it_requires_tests_with_the_projects_test_elixirc_options
+    fresh_copy do |root|
+      ExunitHelper.settle(root)
+      mix_exs = File.join(root, "mix.exs")
+      options = "deps: [],\n      test_elixirc_options: [no_warn_undefined: [BreakFixture.Nope]]"
+      File.write(mix_exs, File.read(mix_exs).sub("deps: []", options))
+      File.write(File.join(root, "test/undefined_test.exs"), <<~EXS)
+        defmodule BreakFixture.UndefinedTest do
+          use ExUnit.Case, async: true
+
+          test "calls nothing undefined" do
+            if System.get_env("BREAK_FIXTURE_NEVER"), do: BreakFixture.Nope.call()
+          end
+        end
+      EXS
+      output, status = run_capped(%w[mix compile], chdir: root, env: MIX_TEST, timeout: 120)
+      ExunitHelper.touched(root)
+      assert_predicate status, :success?, output
+
+      run = green(server(root), ["test/undefined_test.exs"])
+
+      assert_equal :passed, run.status, run.output
+      refute_includes run.output, "BreakFixture.Nope.call/0 is undefined"
     end
   end
 
@@ -58,7 +105,7 @@ class StartTest < Minitest::Test
 
     assert_equal :passed, config.status, config.output
     assert_equal :passed, calc.status, calc.output
-    refute_includes calc.output, "max_cases: 1"
+    refute_match(/max_cases: 1$/, calc.output)
   end
 
   def test_it_ends_on_eof_between_requests
@@ -86,21 +133,11 @@ class StartTest < Minitest::Test
     end
   end
 
-  # Each an Elixir term the manifest is overwritten with: off by one thing
-  # from the shape the server knows.
-  UNKNOWN_SHAPES = {
-    "an older version" => "{34, %{}, %{}}",
-    "too short" => "{35, %{}, %{}}",
-    "version 34 at full length" => "List.to_tuple([34, %{}, %{} | List.duplicate([], 8)])",
-    "sources not a map" => "List.to_tuple([35, %{}, [] | List.duplicate([], 8)])",
-    "a source not tagged source" => %(List.to_tuple([35, %{}, %{"lib/a.ex" => List.to_tuple([:sauce | List.duplicate([], 11)])} | List.duplicate([], 8)])),
-    "a source one field short" => %(List.to_tuple([35, %{}, %{"lib/a.ex" => List.to_tuple([:source | List.duplicate([], 10)])} | List.duplicate([], 8)]))
-  }.freeze
-
   def test_an_unknown_manifest_shape_stops_it_before_ready
     fresh_copy do |root|
       UNKNOWN_SHAPES.each do |name, term|
-        output, status = run_capped(["elixir", "-e", %(File.write!("#{MANIFEST}", :erlang.term_to_binary(#{term})))], chdir: root)
+        write = %(File.write!("#{MANIFEST}", :erlang.term_to_binary(#{term})))
+        output, status = run_capped(["elixir", "-e", write], chdir: root)
         assert_predicate status, :success?, output
 
         output, status = run_capped(["mix", "run", "--no-compile", SERVER], chdir: root, env: MIX_TEST)
