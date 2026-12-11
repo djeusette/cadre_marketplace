@@ -380,7 +380,8 @@ class ServerExecutorTest < Minitest::Test
       assert_equal :timed_out, request.value.status
     ensure
       escaped = File.read(".escaped_pid").to_i if File.exist?(".escaped_pid")
-      Process.kill("KILL", escaped) if escaped
+      # An empty file reads as 0, and a KILL to 0 is to this test run's own group.
+      Process.kill("KILL", escaped) if escaped&.positive?
     end
   end
 
