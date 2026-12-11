@@ -137,20 +137,58 @@ module ExunitHelper
   RUNNER = File.expand_path("../../break_check.rb", __dir__)
   KIT = File.expand_path("../kit.rb", __dir__)
 
-  # A kit or runner run's cap, under a test file's 60 s: a hang fails its
-  # test, not the break check that runs the file.
+  # The cap on a test's kit or runner runs, all of them together, under a
+  # test file's 60 s: a hang fails its test, not the break check that runs
+  # the file.
   SCRIPT_TIMEOUT = 50
 
-  # This checkout's `script` (RUNNER or KIT) run from `root`: its output and
-  # its Process::Status. It starts in a later second than the copy's last
-  # compile, so mix sees its first swap.
-  def run_script(script, *argv, root:)
+  # This checkout's `script` (RUNNER or KIT) run from `root`, `env` over
+  # this process's: its output and its Process::Status. It starts in a later
+  # second than the copy's last compile, so mix sees its first swap.
+  def run_script(script, *argv, root:, env: {}, timeout: SCRIPT_TIMEOUT)
     ExunitHelper.settle(root)
-    run_capped([RbConfig.ruby, script, *argv], chdir: root, timeout: SCRIPT_TIMEOUT)
+    run_capped([RbConfig.ruby, script, *argv], chdir: root, env:, timeout:)
   ensure
     ExunitHelper.touched(root)
     stop_left_children(root)
   end
+
+  # The fixture's `breaks` file, or only the breaks of it named in `only`,
+  # through the runner, --cold in one copy and with the server in another,
+  # both within SCRIPT_TIMEOUT. Both give `exit_code`, `summary` and the
+  # same proofs, named `ledger_names`. `helper_loads` counts the loads of
+  # the fixture's test_helper.exs, cold's then the server run's: a server
+  # that hands a break back to cold unasked, or dies, loads it more.
+  def assert_server_matches_cold(breaks, exit_code:, summary:, ledger_names:, helper_loads:, only: nil)
+    fresh_copy do |cold_root|
+      fresh_copy do |served_root|
+        deadline = BreakCheck.clock + SCRIPT_TIMEOUT
+        cold, cold_status = run_breaks(cold_root, breaks, only, ["--cold"], deadline)
+        served, served_status = run_breaks(served_root, breaks, only, [], deadline)
+
+        assert_equal [exit_code, summary], [cold_status.exitstatus, summary_line(cold)], cold
+        assert_equal [exit_code, summary], [served_status.exitstatus, summary_line(served)], served
+        refute_includes served, "server didn't start"
+        assert_equal helper_loads, [helper_load_count(cold_root), helper_load_count(served_root)], cold + served
+        assert_equal ledger_names, ledger(cold_root).map { _1["name"] }
+        assert_equal ledger(cold_root), ledger(served_root)
+        refute children_left?(cold_root) || children_left?(served_root), "a process is still tracked"
+      end
+    end
+  end
+
+  # The runner on the breaks, with what is left of the deadline.
+  def run_breaks(root, breaks, only, flags, deadline)
+    left = deadline - BreakCheck.clock
+    flunk "no time left of the #{SCRIPT_TIMEOUT} s for #{root}" unless left.positive?
+
+    breaks = breaks_subset(root, breaks, only) if only
+    run_script(RUNNER, breaks, *flags, root:, env: {"BREAK_FIXTURE_HELPER_LOG" => helper_log(root)}, timeout: left)
+  end
+
+  def helper_log(root) = File.join(root, "helper.log")
+
+  def helper_load_count(root) = File.exist?(helper_log(root)) ? File.readlines(helper_log(root)).size : 0
 
   # Kills the groups a script killed at its cap leaves named in
   # .breaks/child. The file stays, for the test to see.
@@ -177,8 +215,7 @@ module ExunitHelper
     ".breaks/subset.json"
   end
 
-  # The runner's summary line.
-  def summary(output) = output[/^\d+ caught, \d+ not caught, \d+ doesn't compile, \d+ inconclusive$/]
+  def summary_line(output) = output[/^\d+ caught, \d+ not caught, \d+ doesn't compile, \d+ inconclusive$/]
 
   # The proofs in the copy's ledger, sorted by name.
   def ledger(root) = File.readlines(File.join(root, ".breaks", "ledger.jsonl")).map { JSON.parse(_1) }.sort_by { _1["name"] }
