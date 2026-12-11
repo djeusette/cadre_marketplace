@@ -42,16 +42,45 @@ class RestoreTest < Minitest::Test
     assert_equal :passed, after.status, after.output
   end
 
-  # Its source names another file, so only the compiler's return knows it.
-  def test_a_module_created_under_another_file_is_gone
+  # Its source names another file, and its compile fails after it.
+  def test_a_module_a_failed_compile_created_under_another_file_is_gone
     worker = server(compiled_copy)
-    brk = extra_module(%(Module.create(BreakFixture.Extra, quote(do: def(x, do: 1)), file: "nowhere.ex", line: 1)\n\n))
+    create = %(Module.create(BreakFixture.Extra, quote(do: def(x, do: 1)), file: "nowhere.ex", line: 1))
+    brk = extra_module("#{create}\n\nBreakFixture.Nope.call()\n\n")
 
     outcome = verdict(worker, brk, "exunit")
 
-    assert_equal :caught, outcome.result, outcome.reason
+    assert_equal :doesnt_compile, outcome.result, outcome.reason
     after = green(worker, ["test/extra_test.exs"])
     assert_equal :passed, after.status, after.output
+  end
+
+  # A module mix built whose source names another file, redefined by a
+  # compile that then fails: nothing but memory says the request changed it.
+  def test_a_module_built_under_another_file_is_put_back
+    fresh_copy do |root|
+      made = "lib/break_fixture/made.ex"
+      create = %(Module.create(BreakFixture.Made, quote(do: def(value, do: 1)), file: "elsewhere.ex", line: 1))
+      compile(root) do
+        File.write(File.join(root, made), "#{create}\n")
+        File.write(File.join(root, "test/made_test.exs"), <<~EXS)
+          defmodule BreakFixture.MadeTest do
+            use ExUnit.Case, async: true
+
+            test "value is one", do: assert(BreakFixture.Made.value() == 1)
+          end
+        EXS
+      end
+      worker = server(root)
+      brk = BreakCheck::Break.new(name: "made grows and fails", file: made, from: create,
+        to: "#{create.sub("do: 1", "do: 10")}\n\nBreakFixture.Nope.call()", tests: ["test/made_test.exs"])
+
+      outcome = verdict(worker, brk, "exunit")
+
+      assert_equal :doesnt_compile, outcome.result, outcome.reason
+      after = green(worker, ["test/made_test.exs"])
+      assert_equal :passed, after.status, after.output
+    end
   end
 
   def test_a_beam_built_from_other_code_is_a_death

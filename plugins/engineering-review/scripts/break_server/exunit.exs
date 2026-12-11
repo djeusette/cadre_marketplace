@@ -213,31 +213,42 @@ defmodule BreakServer do
     end
   end
 
-  # Whatever the tests do, every module the request compiled goes back to
-  # its start before the answer; one that can't ends the server unanswered.
+  # Whatever the compile and the tests do, every module they left in memory
+  # goes back to its start before the answer; one that can't ends the
+  # server unanswered.
   defp compile_and_test(start, batches, tests) do
-    {compiled, status} = compile(batches)
+    before = in_memory()
 
     try do
-      if status == 0, do: run_tests(tests), else: status
+      case compile(batches) do
+        :ok -> run_tests(tests)
+        :error -> 1
+      end
     after
-      put_back(start, List.flatten(batches), compiled)
+      # Every module in memory that wasn't before: what the request compiled,
+      # whatever file a module names as its source, a module a failed
+      # compile defined, and the request's test modules.
+      put_back(start, MapSet.difference(in_memory(), before))
     end
   end
 
-  # The modules each batch compiled, and 1 once one batch fails: the
-  # compiler has printed its error, and no later batch compiles.
+  # :error once a batch fails: the compiler has printed its error, and no
+  # later batch compiles.
   defp compile(batches) do
-    Enum.reduce_while(batches, {[], 0}, fn batch, {compiled, 0} ->
+    Enum.reduce_while(batches, :ok, fn batch, :ok ->
       case Kernel.ParallelCompiler.compile(batch, return_diagnostics: true) do
-        {:ok, modules, _diagnostics} -> {:cont, {compiled ++ modules, 0}}
-        {:error, _errors, _diagnostics} -> {:halt, {compiled, 1}}
+        {:ok, _modules, _diagnostics} -> {:cont, :ok}
+        {:error, _errors, _diagnostics} -> {:halt, :error}
       end
     end)
   end
 
-  defp put_back(start, files, compiled) do
-    case Restore.call(start.md5s, compiled_modules(start.manifest, files, compiled)) do
+  # The modules compiled in memory rather than loaded from a beam. When a
+  # request starts, every module mix built is loaded from its beam.
+  defp in_memory, do: for({module, []} <- :code.all_loaded(), into: MapSet.new(), do: module)
+
+  defp put_back(start, modules) do
+    case Restore.call(start.md5s, modules) do
       :ok ->
         :ok
 
@@ -246,23 +257,6 @@ defmodule BreakServer do
         System.halt(1)
     end
   end
-
-  # The compiler's own return, the files' modules as mix built them, and any
-  # module now in memory from those files: a failed compile returns none of
-  # the modules it defined before the error.
-  defp compiled_modules(manifest, files, compiled) do
-    sources = MapSet.new(files, &Path.expand/1)
-    built = Enum.flat_map(files, &manifest.sources[&1].modules)
-
-    in_memory =
-      for {module, []} <- :code.all_loaded(),
-          MapSet.member?(sources, source(module)),
-          do: module
-
-    Enum.uniq(compiled ++ built ++ in_memory)
-  end
-
-  defp source(module), do: module.module_info(:compile) |> Keyword.get(:source) |> to_string()
 
   # 1 when `mix test` would exit non-zero: a failed or an invalid test, or a
   # test file that doesn't compile.
@@ -281,10 +275,11 @@ defmodule BreakServer do
   end
 
   # The test files that did compile queued their modules in ExUnit's server:
-  # a silent run, as mix runs one with no test files, takes them out, so the
-  # next request runs only its own. The loop puts the formatters back.
+  # a silent run that excludes every test takes them out without running
+  # their code, so the next request runs only its own. The loop puts the
+  # formatters and the filters back.
   defp drain_queued_tests do
-    Application.put_env(:ex_unit, :formatters, [])
+    ExUnit.configure(formatters: [], exclude: [:test])
     ExUnit.run()
   end
 

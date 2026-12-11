@@ -48,30 +48,49 @@ class RequestTest < Minitest::Test
     assert_includes after.output, "Result: 1 passed"
   end
 
-  # A test file that fails only once calc's has compiled and queued its
-  # module: the parallel compiler stops the files still compiling, not
-  # those already done.
+  # A test file that fails only once the marker test is queued in ExUnit's
+  # server: the parallel compiler stops the files still compiling, not those
+  # already done. Their tests neither run nor stay queued: a module still
+  # queued once the request deleted it crashes a module runner in the next
+  # run, which logs it.
   def test_a_test_file_that_fails_late_leaves_no_test_queued
-    root = compiled_copy
-    late = File.join(root, "test/late_error_test.exs")
-    File.write(late, %(Process.sleep(1_500)\nraise "fails late"\n))
-    worker = server(root)
+    fresh_copy do |root|
+      File.write(File.join(root, "test/marker_test.exs"), <<~EXS)
+        defmodule BreakFixture.MarkerTest do
+          use ExUnit.Case, async: true
 
-    failed = green(worker, ["test/calc_test.exs", "test/late_error_test.exs"])
-    after = green(worker, ["test/macros_test.exs"])
+          test "leaves a marker", do: File.write!("marker", "ran")
+        end
+      EXS
+      File.write(File.join(root, "test/late_error_test.exs"), <<~EXS)
+        queued? = fn -> inspect(:sys.get_state(ExUnit.Server)) =~ "BreakFixture.MarkerTest" end
+        Stream.repeatedly(fn -> Process.sleep(10) end) |> Enum.find(fn _ -> queued?.() end)
+        raise "fails late"
+      EXS
+      worker = server(root)
 
-    assert_equal :failed, failed.status, failed.output
-    assert_includes failed.output, "#{BANNER} test/late_error_test.exs"
-    assert_equal :passed, after.status, after.output
-    assert_includes after.output, "Result: 1 passed"
-  ensure
-    FileUtils.rm_f(late) if late
+      failed = green(worker, ["test/marker_test.exs", "test/late_error_test.exs"])
+      after = green(worker, ["test/macros_test.exs"])
+      # Catches a crash the runner logs after the done line.
+      later = green(worker, ["test/macros_test.exs"])
+
+      assert_equal :failed, failed.status, failed.output
+      assert_includes failed.output, "#{BANNER} test/late_error_test.exs"
+      refute_path_exists File.join(root, "marker")
+      assert_equal :passed, after.status, after.output
+      assert_includes after.output, "Result: 1 passed"
+      refute_includes after.output + later.output, "BreakFixture.MarkerTest"
+    end
   end
 
   def test_a_break_in_test_support_is_compiled
-    outcome = verdict(server(compiled_copy), fixture_break("sample grows", file: "more_breaks.json"), "exunit")
+    worker = server(compiled_copy)
+
+    outcome = verdict(worker, fixture_break("sample grows", file: "more_breaks.json"), "exunit")
 
     assert_equal :caught, outcome.result, outcome.reason
+    after = green(worker, ["test/fixtures_test.exs"])
+    assert_equal :passed, after.status, after.output
   end
 
   def test_an_external_resource_recompiles_its_module
