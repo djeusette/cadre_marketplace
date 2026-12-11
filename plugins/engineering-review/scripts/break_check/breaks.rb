@@ -1,3 +1,4 @@
+require "digest"
 require "json"
 
 module BreakCheck
@@ -5,6 +6,14 @@ module BreakCheck
 
   # Every file the runner reads is UTF-8, whatever the shell's locale says.
   def self.read(path) = File.read(path, encoding: Encoding::UTF_8)
+
+  # `{path => sha256}` of each file under `root`, nil for one that is not there.
+  def self.file_hashes(root, paths)
+    paths.to_h do |path|
+      full = File.join(root, path)
+      [path, File.file?(full) ? Digest::SHA256.file(full).hexdigest : nil]
+    end
+  end
 
   # One deliberate break: swap `from` for `to` in `file`, then run `tests`.
   Break = Data.define(:name, :file, :from, :to, :tests)

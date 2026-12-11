@@ -51,6 +51,19 @@ class RunTest < Minitest::Test
     end
   end
 
+  def test_outcomes_come_back_in_the_breaks_order_with_proven_ones_in_place_and_printed_first
+    with_repo(FILES.merge("lib/b.ex" => "mode=pass\n")) do
+      run_breaks([mode_break("fail")])
+
+      out = StringIO.new
+      outcomes = run_breaks([mode_break("garbage", file: "lib/b.ex"), mode_break("fail")], out:)
+
+      assert_equal [:inconclusive, :caught], outcomes.map(&:result)
+      assert_equal ["proven  mode fail  (fresh in the ledger)", "inconclusive  mode garbage"],
+        out.string.lines.first(2).map { _1.sub(/  \(failed.*/, "").chomp }
+    end
+  end
+
   def test_a_new_swap_on_a_proven_from_runs
     with_repo(FILES) do
       run_breaks([mode_break("fail")])
@@ -155,14 +168,32 @@ class RunTest < Minitest::Test
     end
   end
 
+  # The backstop: a group an executor left is stopped before the lock goes.
+  def test_a_group_left_tracked_is_stopped_before_the_run_ends
+    with_repo(FILES) do
+      children = BreakCheck::Children.new(Dir.pwd)
+      run = BreakCheck::Run.new(profile: FakeProfile.call(timeout: 10), out: StringIO.new, children:)
+      pid = Process.spawn("sleep", "60", pgroup: true)
+      children.add(pid)
+
+      run.call([mode_break("fail")])
+
+      assert group_gone?(pid), "the group left tracked outlived the run"
+      assert_empty children.pids
+    ensure
+      begin
+        Process.kill("-KILL", pid) if pid
+        Process.wait(pid) if pid
+      rescue Errno::ESRCH, Errno::EPERM, Errno::ECHILD
+        nil
+      end
+    end
+  end
+
   def test_a_running_test_run_is_tracked_for_a_killed_run_to_name
     with_repo(FILES) do
       assert_equal [["test child tracked (ATest)"]], run_breaks([mode_break("child")]).map(&:tests_failed)
     end
-  end
-
-  def test_a_signal_with_no_test_run_in_flight_stops_nothing
-    assert_nil BreakCheck::Run.new(profile: FakeProfile.call).send(:kill_child)
   end
 
   def test_the_signal_handlers_in_place_before_a_run_are_back_after_it

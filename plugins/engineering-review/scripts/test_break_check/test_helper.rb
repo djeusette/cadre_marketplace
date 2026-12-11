@@ -85,6 +85,22 @@ module RepoHelper
     path
   end
 
+  # kill(0) still answers for a zombie: success on Linux, EPERM on macOS.
+  def group_gone?(group)
+    Process.kill(0, -group)
+    false
+  rescue Errno::EPERM
+    false
+  rescue Errno::ESRCH
+    true
+  end
+
+  def wait_for(seconds: 15)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+    sleep 0.05 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+    flunk "gave up waiting after #{seconds}s" unless yield
+  end
+
   def brk(name: "a break", file: "lib/a.ex", from: "a > 1", to: "a >= 1", tests: ["test/a_test.exs"])
     BreakCheck::Break.new(name:, file:, from:, to:, tests:)
   end

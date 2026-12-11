@@ -178,6 +178,55 @@ class WorkspaceTest < Minitest::Test
     end
   end
 
+  def test_lock_names_each_test_run_a_killed_run_left_behind
+    with_repo(FILES) do |root|
+      pids = 2.times.map { Process.spawn("sleep", "30", pgroup: true) }
+      write("#{root}/.breaks/child", pids.map { "#{_1}\n" }.join)
+      out = StringIO.new
+
+      workspace(root, out:).lock_and_recover {}
+
+      assert_equal pids.map { "kill -TERM -#{_1}" }, out.string.scan(/kill -TERM -\d+/)
+      refute File.exist?("#{root}/.breaks/child")
+    ensure
+      pids&.each do
+        Process.kill("-KILL", _1)
+        Process.wait(_1)
+      end
+    end
+  end
+
+  def test_lock_names_only_the_lines_that_are_a_pid
+    with_repo(FILES) do |root|
+      pid = Process.spawn("sleep", "30", pgroup: true)
+      write("#{root}/.breaks/child", "garbage\n0\n-#{pid}\n+#{pid}\n#{pid}abc\n#{pid}.0\n99999999999\n#{pid}\n")
+      out = StringIO.new
+
+      workspace(root, out:).lock_and_recover {}
+
+      assert_equal ["kill -TERM -#{pid}"], out.string.scan(/kill -TERM -?\d+/)
+    ensure
+      Process.kill("-KILL", pid)
+      Process.wait(pid)
+    end
+  end
+
+  def test_lock_is_taken_when_a_left_test_run_is_only_a_zombie
+    with_repo(FILES) do |root|
+      pid = Process.spawn("true", pgroup: true)
+      wait_for { `ps -o stat= -p #{pid}`.start_with?("Z") }
+      write("#{root}/.breaks/child", "#{pid}\n")
+
+      ran = false
+      workspace(root).lock_and_recover { ran = true }
+
+      assert ran
+      refute File.exist?("#{root}/.breaks/child")
+    ensure
+      Process.wait(pid)
+    end
+  end
+
   def test_lock_says_nothing_of_a_test_run_that_already_ended
     with_repo(FILES) do |root|
       pid = Process.spawn("true", pgroup: true)

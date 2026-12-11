@@ -2,6 +2,7 @@
 # from the repo's lib/*.ex files and acts on the first word that isn't
 # `pass`, printing ExUnit-shaped output.
 File.write(".invoked", "yes")
+File.write(".runs", "x\n", mode: "a")
 
 # A test that fails when run alone but passes beside another: order-dependent.
 if ARGV == ["test/b_test.exs"] && File.read("lib/b.ex").include?("alone_fails")
@@ -19,6 +20,12 @@ when "fail"
   exit 1
 when "child"
   puts "  1) test child #{File.exist?(".breaks/child") ? "tracked" : "missing"} (ATest)"
+  exit 1
+when "big"
+  # More than any pipe buffer holds: a runner that reads only after the
+  # exit never sees one.
+  print(("x" * 99 + "\n") * 10_000)
+  puts "  1) test big (ATest)"
   exit 1
 when "names_but_pass"
   puts "  1) test big (ATest)\n3 tests, 0 failures"

@@ -26,10 +26,11 @@ module BreakCheck
       BreakCheck.read(@path).lines(chomp: true).reject(&:empty?).map { JSON.parse(_1) }
     end
 
-    def record(brk, line:, tests_failed:, profile:)
+    # `hashes` are the files as the caller holds them; without, the files here.
+    def record(brk, line:, tests_failed:, profile:, hashes: nil)
       entry = {
         "name" => brk.name, "file" => brk.file, "line" => line, "from" => brk.from, "to" => brk.to,
-        "tests_failed" => tests_failed, "hashes" => hashes([brk.file, *brk.tests]), "profile" => profile
+        "tests_failed" => tests_failed, "hashes" => hashes || BreakCheck.file_hashes(@root, [brk.file, *brk.tests]), "profile" => profile
       }
       kept = entries.reject { same_swap?(_1, brk) || (same_name?(_1, brk) && !fresh?(_1)) }
       write(kept + [entry])
@@ -94,7 +95,7 @@ module BreakCheck
 
     private
 
-    def fresh?(entry) = entry["hashes"] == hashes(entry["hashes"].keys) && once?(entry)
+    def fresh?(entry) = entry["hashes"] == BreakCheck.file_hashes(@root, entry["hashes"].keys) && once?(entry)
 
     def same_swap?(entry, brk) = entry["file"] == brk.file && entry["from"] == brk.from && entry["to"] == brk.to
 
@@ -105,13 +106,6 @@ module BreakCheck
     def once?(entry)
       path = File.join(@root, entry["file"])
       File.file?(path) && Breaks.occurrences(BreakCheck.read(path), entry["from"]).size == 1
-    end
-
-    def hashes(paths)
-      paths.to_h do |path|
-        full = File.join(@root, path)
-        [path, File.file?(full) ? Digest::SHA256.file(full).hexdigest : nil]
-      end
     end
 
     # A fence longer than any run of backticks inside, padded with the one

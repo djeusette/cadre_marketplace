@@ -73,14 +73,6 @@ module BreakCheck
       end
     end
 
-    # The test run in flight, so a run killed outright can name it.
-    def track_child(pid)
-      File.write(@child, pid.to_s)
-      yield
-    ensure
-      FileUtils.rm_f(@child)
-    end
-
     private
 
     # Written whole or not at all, so a kill mid-write leaves no half entry.
@@ -115,15 +107,19 @@ module BreakCheck
 
     def relative(path) = path.delete_prefix("#{@root}/")
 
-    # A pid can be reused, so a left test run is named, never killed.
+    # A pid can be reused, so a left test run is named, never killed. A line
+    # that is not a pid (digits only, above 0) is skipped: `kill -TERM -0`
+    # would stop the shell's own group. One too large to be a pid is no
+    # group either.
     def name_left_child
       return unless File.file?(@child)
 
-      pid = BreakCheck.read(@child).to_i
-      Process.kill(0, -pid)
-      @out.puts "A test run left by a killed break check may still be running; stop it with: kill -TERM -#{pid}"
-    rescue Errno::ESRCH, Errno::EPERM
-      nil
+      BreakCheck.read(@child).split.grep(/\A\d+\z/).map(&:to_i).select(&:positive?).each do |pid|
+        Process.kill(0, -pid)
+        @out.puts "A test run left by a killed break check may still be running; stop it with: kill -TERM -#{pid}"
+      rescue Errno::ESRCH, Errno::EPERM, RangeError
+        nil
+      end
     ensure
       FileUtils.rm_f(@child)
     end
