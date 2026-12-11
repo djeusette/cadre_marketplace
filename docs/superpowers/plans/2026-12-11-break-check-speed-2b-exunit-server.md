@@ -135,7 +135,7 @@
     | | `left sides grow` | `def sides, do: 2` → `def sides, do: 20` in `pair.ex` | `pair_test.exs` | caught |
     | `cold_breaks.json` | `base value grows` | `def value, do: 1` → `def value, do: 10` in `cycle/base.ex` | `cycle_test.exs` | caught (the server answers `cold`) |
     | `strict_breaks.json` | `double drops m` | `    m\n  end` → `    n * 2\n  end`, leaving `m` unused | `calc_test.exs` | doesn't compile |
-    | | `add renamed` | `def add(a, b)` → `def sum(a, b)` | `calc_test.exs`, `user_test.exs` | doesn't compile: the caller in `user.ex` warns |
+    | | `add renamed` | `def add(a, b)` → `def plus(a, b)` | `calc_test.exs`, `user_test.exs` | doesn't compile: the caller in `user.ex` warns |
     | `extra_breaks.json` | `extra module` | `defmodule BreakFixture.Calc do` → `defmodule BreakFixture.Extra, do: def(x, do: 1)` followed by `defmodule BreakFixture.Calc do` | `extra_test.exs` | caught |
 
   - `kit.json`: `{"breaks": "breaks.json", "spoof_test": "test/spoof_test.exs", "slow_test": "test/slow_test.exs", "cold_change": "README.md"}`.

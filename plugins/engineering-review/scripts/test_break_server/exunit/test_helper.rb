@@ -35,8 +35,9 @@ module ExunitHelper
       process = BreakCheck::ServerProcess.new(root: chdir, children:)
       begin
         process.spawn([env, *command])
-        feed(process.stdin, stdin)
-        output = read(process, BreakCheck.clock + timeout)
+        deadline = BreakCheck.clock + timeout
+        feed(process.stdin, stdin, deadline)
+        output = read(process, deadline)
         [output, process.kill]
       ensure
         process.release
@@ -45,8 +46,17 @@ module ExunitHelper
     end
   end
 
-  def self.feed(stdin, text)
-    stdin.write(text) unless text.empty?
+  # Writes without blocking past the deadline, then closes stdin: a command
+  # that never reads it can't hold the caller.
+  def self.feed(stdin, text, deadline)
+    until text.empty? || BreakCheck.clock >= deadline
+      written = stdin.write_nonblock(text, exception: false)
+      if written == :wait_writable
+        IO.select(nil, [stdin], nil, [deadline - BreakCheck.clock, 0].max)
+      else
+        text = text.byteslice(written..)
+      end
+    end
     stdin.close
   rescue Errno::EPIPE
     nil
@@ -59,6 +69,11 @@ module ExunitHelper
     end
     output
   end
+
+  # Waits for the next whole second. Mix sees a source as changed only when
+  # its mtime, to the second, is later than the second of its last compile,
+  # so a swap in that same second would leave the old beam in place.
+  def self.next_second = sleep(1.01 - (Time.now.to_f % 1.0))
 
   def self.require_elixir
     output, = run_capped(["elixir", "-e", "IO.write System.version"], chdir: Dir.tmpdir)
@@ -76,6 +91,7 @@ module ExunitHelper
     output, status = run_capped(%w[mix compile], chdir: root, env: {"MIX_ENV" => "test"}, timeout: 120)
     raise "the fixture does not compile (#{status}):\n#{output}" unless status.success?
 
+    next_second
     root
   end
 
@@ -113,10 +129,10 @@ module ExunitHelper
   # does not start fails the test with its reason and its command's output.
   def server(root, profile: "exunit", env: {})
     profile = load_profile(root, profile, env)
-    children = BreakCheck::Children.new(root)
+    children = children_for(root)
     executor = BreakCheck::ServerExecutor.new(profile:, root:, children:)
     worker = BreakCheck::TreeWorker.new(root:, executor:, workspace: workspace(root))
-    (@servers ||= []) << [root, worker, children]
+    (@servers ||= []) << [root, worker]
     executor.start
     worker
   rescue BreakCheck::NotStarted => error
@@ -131,18 +147,17 @@ module ExunitHelper
   # The TestRun of the break on `worker`: swapped, then its tests run.
   def broken_run(worker, brk) = worker.swap(brk) { worker.run(brk.tests, changed: [brk.file]) }
 
-  # The Outcome of the break's run. `profile` is a Profile or its name. A
-  # rerun is no verdict: it reads as inconclusive.
+  # The Outcome of the break's run. `profile` is a Profile or its name.
   def verdict(worker, brk, profile)
     profile = load_profile(worker.root, profile, {}) if profile.is_a?(String)
-    classify(profile, brk, broken_run(worker, brk))
+    BreakCheck::Classification.call(profile, brk, broken_run(worker, brk))
   end
 
   def green(worker, tests) = worker.run(tests, changed: [])
 
   # The cold Outcome of the break, on this class's cold copy.
   def cold(brk, profile: "exunit", env: {})
-    with_cold_worker(profile, env) { |worker, loaded| classify(loaded, brk, broken_run(worker, brk)) }
+    with_cold_worker(profile, env) { |worker, loaded| BreakCheck::Classification.call(loaded, brk, broken_run(worker, brk)) }
   end
 
   # The cold TestRun of the break, for a test that reads its output.
@@ -170,14 +185,11 @@ module ExunitHelper
     BreakCheck::Profiles.build(name, fields, partition: nil)
   end
 
+  # One Children per root and test, so servers on one copy share one record of
+  # their groups.
+  def children_for(root) = (@children ||= {})[root] ||= BreakCheck::Children.new(root)
+
   def workspace(root) = BreakCheck::Workspace.new(root, out: StringIO.new)
-
-  def classify(profile, brk, run)
-    outcome = BreakCheck::Classification.call(profile, brk, run)
-    return outcome unless outcome == :infrastructure
-
-    BreakCheck::Outcome.new(brk:, result: :inconclusive, tests_failed: [], reason: "infrastructure")
-  end
 
   def not_started_message(error, profile, root)
     command_env, *command = profile.server.command.call
@@ -188,20 +200,19 @@ module ExunitHelper
   def with_cold_worker(name, env)
     root = ExunitHelper.shared_copy(self.class, :cold)
     profile = load_profile(root, name, env)
-    children = BreakCheck::Children.new(root)
+    children = children_for(root)
     worker = BreakCheck::TreeWorker.new(root:, executor: BreakCheck::ColdExecutor.new(profile:, root:, children:), workspace: workspace(root))
     yield worker, profile
   ensure
     worker&.close
     children&.stop_all
+    ExunitHelper.next_second
   end
 
   # Stops the servers this test started, those on `root` only when given.
   def stop_servers(root = nil)
     started, @servers = (@servers || []).partition { root.nil? || _1.first == root }
-    started.each do |_, worker, children|
-      worker.close
-      children.stop_all
-    end
+    started.each { |_, worker| worker.close }
+    started.map(&:first).uniq.each { children_for(_1).stop_all }
   end
 end

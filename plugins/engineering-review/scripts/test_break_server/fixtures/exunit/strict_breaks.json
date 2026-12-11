@@ -12,7 +12,7 @@
     "name": "add renamed",
     "file": "lib/break_fixture/calc.ex",
     "from": "def add(a, b)",
-    "to": "def sum(a, b)",
+    "to": "def plus(a, b)",
     "tests": [
       "test/calc_test.exs",
       "test/user_test.exs"
