@@ -333,11 +333,8 @@ defmodule BreakServer do
   def main(argv) do
     with :ok <- check_arguments(argv),
          {:ok, manifest} <-
-           Manifest.load(Path.join(Mix.Project.manifest_path(), "compile.elixir")) do
-      # Before anything slow: a parent gone while the test helper loads ends
-      # the server too. Not before the checks, whose exit 1 EOF would race.
-      BreakServer.Stdin.watch(self())
-      start = start(manifest, warnings_as_errors?(argv))
+           Manifest.load(Path.join(Mix.Project.manifest_path(), "compile.elixir")),
+         {:ok, start} <- start(manifest, warnings_as_errors?(argv)) do
       IO.puts("@@break-check ready")
       loop(start)
     else
@@ -365,26 +362,41 @@ defmodule BreakServer do
   # that exist, and implementations of protocols consolidated at start,
   # which mix, compiling before it consolidates, never warns about.
   defp start(manifest, warnings_as_errors) do
+    # Before anything slow: a parent gone while the test helper loads ends
+    # the server too. Not before the checks, whose exit 1 EOF would race.
+    BreakServer.Stdin.watch(self())
     Code.compiler_options(ignore_module_conflict: true, ignore_already_consolidated: true)
     Application.ensure_loaded(:ex_unit)
     Application.put_env(:ex_unit, :autorun, false)
     Code.require_file("test/test_helper.exs")
     ExUnit.configure(seed: 0)
-    md5s = md5s(manifest)
 
-    %{
-      manifest: manifest,
-      md5s: md5s,
-      replaced: replaced(md5s),
-      warnings_as_errors: warnings_as_errors,
-      app_envs: loaded_app_envs()
-    }
+    with {:ok, md5s} <- md5s(manifest) do
+      {:ok,
+       %{
+         manifest: manifest,
+         md5s: md5s,
+         replaced: replaced(md5s),
+         warnings_as_errors: warnings_as_errors,
+         app_envs: loaded_app_envs()
+       }}
+    end
   end
 
+  # The md5 of each module mix built, loaded. One that won't load, as when
+  # its @on_load fails, is an error naming it.
   defp md5s(%{sources: sources}) do
-    for {_file, %{modules: modules}} <- sources, module <- modules, into: %{} do
-      {:module, ^module} = Code.ensure_loaded(module)
-      {module, module.module_info(:md5)}
+    modules = for {_file, %{modules: modules}} <- sources, module <- modules, do: module
+    Enum.reduce_while(modules, {:ok, %{}}, &put_md5/2)
+  end
+
+  defp put_md5(module, {:ok, md5s}) do
+    case Code.ensure_loaded(module) do
+      {:module, ^module} ->
+        {:cont, {:ok, Map.put(md5s, module, module.module_info(:md5))}}
+
+      {:error, reason} ->
+        {:halt, {:error, "cannot load #{inspect(module)} at start: #{inspect(reason)}"}}
     end
   end
 

@@ -107,6 +107,7 @@ Done when the kit exits 0 on a copy of the fixture. It exits 1 when a check fail
 - Anything else after the script, as an argument, exits before ready, naming it, so the run goes cold.
 - `_build` must hold this tree's own build: the server puts each module back from its beam there, and its requests never write it.
 - It reads mix's compile manifest itself, in the shape Elixir 1.20 writes. On a shape it doesn't know it exits before ready, naming the Elixir version, so the run goes cold. On a missing or unreadable manifest it exits before ready too, with an uncaught exception and a stack trace.
+- A module mix built that won't load at start, as when its `@on_load` fails, exits before ready, naming it, so the run goes cold.
 
 A request answers `cold`, printing why, for:
 

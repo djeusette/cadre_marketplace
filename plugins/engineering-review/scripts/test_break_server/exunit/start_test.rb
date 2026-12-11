@@ -176,6 +176,22 @@ class StartTest < Minitest::Test
     end
   end
 
+  # Its stdin stays open: EOF while it starts would end it first, with 0.
+  def test_a_module_that_fails_to_load_stops_it_before_ready
+    with_raw_server(compiled_copy, "BREAK_FIXTURE_ON_LOAD_FAILS" => "1") do |process|
+      deadline = BreakCheck.clock + 60
+      output = +""
+      while (line = process.next_line(deadline))
+        output << line
+      end
+
+      assert process.ended?, "the output did not end within 60 s:\n#{output}"
+      assert_equal 1, process.kill&.exitstatus, output
+      assert_includes output, "cannot load BreakFixture.Fragile at start: :on_load_failure"
+      refute_includes output, READY
+    end
+  end
+
   def test_an_unknown_argument_stops_it_before_ready
     output, status = run_capped(["mix", "run", SERVER, "--nope"], chdir: compiled_copy, env: MIX_TEST)
 
