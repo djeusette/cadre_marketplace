@@ -53,7 +53,8 @@ class StoredWarningsTest < Minitest::Test
   # or not as the race between the two goes.
   def test_a_compile_that_fails_prints_no_stored_warnings_as_cold
     brk = fixture_break("add loses its parenthesis", file: "breaks.json")
-    cold_green(["test/calc_test.exs"], root: noisy_copy(:cold))
+    up_to_date = cold_green(["test/calc_test.exs"], root: noisy_copy(:cold))
+    assert_equal :passed, up_to_date.status, up_to_date.output
 
     served = broken_run(server(noisy_copy(:served)), brk)
     cold = cold_broken_run(brk, root: noisy_copy(:cold))

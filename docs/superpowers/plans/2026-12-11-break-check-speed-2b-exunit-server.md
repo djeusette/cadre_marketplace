@@ -40,7 +40,7 @@
   - `mix run` also hands it to the start compile, which then fails on any warning, a warning replayed from the manifest included. That matches a repo whose cold compile is strict (colette-api's `compile: "compile --warnings-as-errors"` alias, which `mix test` and `mix run` both run).
   - `warnings_as_errors: true` in the project's `elixirc_options` counts as the argument too.
   - With it, a request whose compile or re-check warns prints mix's own line, `Compilation failed due to warnings while using the --warnings-as-errors option`, and answers `1`.
-- **The fixture's breaks change size.** Mix sees a source as changed when its size changes, or when its mtime (to the second) moves and its digest changed. A same-size swap restored within the second mix compiled it can leave the broken beam in place for the next cold run.
+- **The fixture's breaks change size**, by convention, but size doesn't make mix see them. Mix 1.20 sees a source as changed only when its mtime, to the second, is later than the second of its last compile: a swap in that same second is missed, whatever its size, and the old beam stays. The harness waits for the next second only when it must (`ExunitHelper.touched` and `ExunitHelper.settle`).
 - **The tests' copies.**
   - Each Ruby test file under `scripts/test_break_server/exunit/` takes under 60 s on this machine, under load. The marketplace profile's `timeout` is 120 s, and a break-check run replays a file once per break.
   - A test file shares one compiled copy of the fixture between its tests, and each test starts its own server, so no test's state reaches another's. A test that writes under `_build` makes its own copy.

@@ -28,7 +28,7 @@ Look for a committed runner (a `break_check` script its `AGENTS.md` or a README 
 
 Otherwise, `<runner>` is `ruby <this skill's base directory>/../../scripts/break_check.rb`, run from the repository root; the session shows the base directory when this skill loads. It reads the repository's profiles from `.break-check.json` at the root; before changing the runner itself, read [contract.md](contract.md), which says what it does. `<runner> --help` lists its flags: `--profile NAME` picks a profile other than the file's `default`, and `--partition N` is required by a profile whose `command` or `env`, or its server's, names `{partition}`, so its tests run beside other sessions': pick an N no other session uses. `--cold` runs every break with the profile's `command`, even when the profile names a `server`, to compare.
 
-A profile with a `server` starts that warm test server once per run, and again after a death, a timeout, or a baseline or closing run that doesn't pass, and sends it each break's tests; [server.md](server.md) says how to write one.
+A profile with a `server` starts that warm test server once per run, and again after a death, a timeout, or a baseline or closing run that doesn't pass, and sends it each break's tests; [server.md](server.md) says how to write one, and how to use the ExUnit server this plugin ships.
 
 A repository with more than one profile (such as the app's and a script folder's) runs `--uncovered` and its breaks once for each profile whose watched paths the change touches, naming it with `--profile`; `--stale` and `--table` run once, and `--stale --replay` runs once and replays each proof with the profile that made it.
 

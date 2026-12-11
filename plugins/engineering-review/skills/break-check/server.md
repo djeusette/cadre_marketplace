@@ -2,6 +2,17 @@
 
 A **server** keeps a profile's tests warm: the runner starts it once per run, and again after a death, a timeout, or a baseline or closing run that doesn't pass, and sends it each test run as a request, so a break costs its tests, not the suite's start. A cold run of the profile's `command` stays the reference: the server's verdicts must match it, and anything the server isn't sure of it answers `cold`, which the runner reruns with `command`. [contract.md](contract.md#the-protocol) holds the rules, step by step; this guide is how to meet them, in the server's own language.
 
+An ExUnit suite on Elixir 1.20 uses [the ExUnit server](#the-exunit-server) this plugin ships rather than one of its own.
+
+## Contents
+
+- [Name it in `.break-check.json`](#name-it-in-break-checkjson)
+- [Start](#start)
+- [Answer each request](#answer-each-request)
+- [Stop on EOF](#stop-on-eof)
+- [Run the kit](#run-the-kit)
+- [The ExUnit server](#the-exunit-server)
+
 ## Name it in `.break-check.json`
 
 Give the profile a `server`; [contract.md's `.break-check.json`](contract.md#break-checkjson) says what each field holds:
@@ -77,3 +88,38 @@ The kit, `scripts/test_break_server/kit.rb` in this plugin, checks the protocol 
    The kit runs one server at a time. A server that can't start fails every server check with `server didn't start (<reason>)`: run it by hand, as in Start.
 
 Done when the kit exits 0 on a copy of the fixture. It exits 1 when a check failed, and 2 when it could not run (a bad `kit.json`, a profile with no server, a swap that misses, a partition another break check holds, a test command that can't run).
+
+## The ExUnit server
+
+`scripts/break_server/exunit.exs` serves an ExUnit suite on Elixir 1.20. It runs under `mix run` in `MIX_ENV=test`, so the app starts as `mix test` starts it, then loads `test/test_helper.exs`. The profile keeps its `mix test` command for cold runs and names the server:
+
+```json
+"server": {
+  "command": ["mise", "exec", "--", "mix", "run", "{scripts}/break_server/exunit.exs"],
+  "env": { "MIX_ENV": "test" },
+  "start_timeout": 120
+}
+```
+
+- `MIX_TEST_PARTITION: {partition}` stays in the profile's `env`, which the server runs under too.
+- The repository's `mix test` alias doesn't run. A step the tests need first goes into the command, before `run`, as cadre's `mix do cadre.claim_test_database + ash.setup + run {scripts}/break_server/exunit.exs`. A step left out turns the server's baselines red, which sends every break cold.
+- Add `--warnings-as-errors` after the script when the repository's cold compile is strict, as a `compile: "compile --warnings-as-errors"` alias in `mix.exs` makes it. `mix run` hands the flag to its own compile too, so a warning mix stored fails the start and the run goes cold, as a strict cold compile fails. `warnings_as_errors: true` in the project's `elixirc_options` counts as the flag on its own. A request whose compile warns then prints `Compilation failed due to warnings while using the --warnings-as-errors option` and answers `1`: the profile's `compile_error` matches that line too.
+- `_build` must hold this tree's own build: the server puts each module back from its beam there, and never writes it.
+- It reads mix's compile manifest itself, in the shape Elixir 1.20 writes. On a shape it doesn't know it exits before ready, naming the Elixir version, so the run goes cold. On a missing or unreadable manifest it exits before ready too, through Mix's own error and a stack trace.
+
+A request answers `cold`, printing why, for:
+
+- a changed path mix doesn't compile, neither a manifest source nor a source's external resource: a README, `mix.exs`, config, a test file;
+- a compile cycle among the files it must compile in order, naming them;
+- a file to compile that defines a module the test helper replaced at start, compiled in memory or loaded from other code than its beam (as `Mimic.copy` in `test_helper.exs` does), naming the module.
+
+It recompiles at least what mix would, the stale closure through compile, export and runtime references, ordered so a file compiles after any file its compile-time code reaches through runtime calls. The dependents mix checks again without recompiling them, it checks again the same way, so their warnings print as cold's.
+
+It exits, a death the runner reruns cold, when it can't put a module back: a beam that won't load, an md5 unlike the start's, a module the test helper compiled in memory that changed or is gone.
+
+Its output differs from a cold run's in lines no verdict reads: a warning's location line names the app and its version, such as `(break_fixture 0.1.0)`, since the app is loaded; a test file that doesn't compile prints no `Running ExUnit with seed` line before its error; and the `Running ExUnit` line shows the `max_cases` a test file's own `ExUnit.configure` sets.
+
+Its limits:
+
+- State a dependency keeps in its own processes or ETS between requests, such as Mimic's record of the modules it copied, isn't reset. When it turns a closing run or a baseline red, that chunk's breaks run cold.
+- It reads the manifest once at start, so a reference a break itself adds doesn't order the compile: a file whose compile-time code reaches another only through that new reference can compile before it.

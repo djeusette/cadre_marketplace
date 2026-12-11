@@ -20,6 +20,17 @@
       "noise": "\\A\\s*(?:#.*|[)\\]}]+,?|)\\s*\\z",
       "doc_open": "\\A\\s*[rRbBuU]?\"\"\"",
       "doc_close": "\"\"\"\\s*\\z"
+    },
+    "exunit_server": {
+      "command": ["mise", "exec", "elixir@1.20.4-otp-29", "erlang@29.0.6", "--", "ruby", "-e", "ARGV.each { require File.expand_path(_1) }", "{files}"],
+      "env": { "LANG": "en_US.UTF-8", "SEED": "0" },
+      "failing_test": "^\\s+\\d+\\) (?:Failure|Error):\\n(\\S+#test_\\w+)",
+      "compile_error": "\\*\\* \\((?:SyntaxError|TokenMissingError|MismatchedDelimiterError|CompileError)\\) .*break_server/exunit\\.exs",
+      "timeout": 120,
+      "watched": ["plugins/engineering-review/scripts/break_server"],
+      "noise": "\\A\\s*(?:#.*|end|\\)|\\]|\\}|)\\s*\\z",
+      "doc_open": "\\A\\s*@(?:moduledoc|doc|typedoc)\\s+\"\"\"\\s*\\z",
+      "doc_close": "\\A\\s*\"\"\"\\s*\\z"
     }
   }
 }

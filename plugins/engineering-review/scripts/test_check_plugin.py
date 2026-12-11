@@ -2146,6 +2146,26 @@ class BreakCheckTest(unittest.TestCase):
             for later in ("--jobs", "`parallel`", "worker_owned", "never reaches"):
                 self.assertNotIn(later, doc)
 
+    def test_break_check_docs_describe_the_exunit_server(self):
+        skill = self.read("skills/break-check/SKILL.md")
+        contract = self.read("skills/break-check/contract.md")
+        server = self.read("skills/break-check/server.md")
+
+        self.assertIn("[server.md](server.md) says how to write one, and how to use the ExUnit server this plugin ships", skill)
+        self.assertIn("\n## The ExUnit server\n", server)
+        self.assertIn("- [The ExUnit server](#the-exunit-server)", server)
+        for text in ('"{scripts}/break_server/exunit.exs"', '"MIX_ENV": "test"', "`mix do cadre.claim_test_database + ash.setup + run",
+                     "`--warnings-as-errors`", "`compile: \"compile --warnings-as-errors\"`", "`elixirc_options`",
+                     "`Compilation failed due to warnings while using the --warnings-as-errors option`", "Elixir 1.20", "naming the Elixir version",
+                     "stack trace", "`_build`", "never writes it", "compile cycle", "`Mimic.copy`", "a beam that won't load", "an md5 unlike the start's",
+                     "`Running ExUnit with seed`", "ETS", "reads the manifest once at start"):
+            self.assertIn(text, server)
+        for text in ("`scripts/break_server/exunit.exs`", "`scripts/test_break_server/exunit/`", "`scripts/test_break_server/fixtures/exunit/`"):
+            self.assertIn(text, contract)
+        for test in ("fixture", "harness", "start", "request", "restore", "replaced", "recompile", "warnings", "stored_warnings", "kit",
+                     "end_to_end", "end_to_end_more", "end_to_end_more_rest", "end_to_end_cold"):
+            self.assertIn(f"`{test}_test.rb`", contract)
+
     def test_ep_g4_requires_a_proof_per_branch_and_points_to_break_check(self):
         principles = self.read("skills/engineering-principles/SKILL.md")
         rule = next(line for line in principles.splitlines() if line.startswith("- **EP-G4** — "))
