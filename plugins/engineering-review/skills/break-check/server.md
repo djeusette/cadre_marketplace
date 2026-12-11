@@ -9,13 +9,13 @@ Give the profile a `server` beside its other fields:
 ```json
 "server": {
   "command": ["ruby", "script/break_server.rb"],
-  "env": { "SEED": "0", "TEST_PARTITION": "{partition}" },
+  "env": { "TEST_PARTITION": "{partition}" },
   "start_timeout": 60
 }
 ```
 
 - A repository's own server is named by a path relative to the root: the server runs from the root. A server this plugin ships is named through `{scripts}`, which becomes the runner's own `scripts/` folder wherever the plugin is installed.
-- `env` is the server's own: the profile's `env` never reaches it, so repeat what the tests need, such as a seed. `{partition}` works here as in the profile.
+- The server runs under the profile's `env` with its own on top, a key in both taking the server's value, so its tests see what a cold run's see, such as a seed. `{partition}` works here as in the profile.
 - `command` runs without a shell: a step the tests need first, such as preparing a database, goes into the program the command starts.
 - `start_timeout` is the seconds from the start to the ready line. The profile's `timeout` bounds each request.
 - The profile keeps its `command`: the runner uses it for the cold queue, for `--cold`, and when the server won't start.

@@ -221,6 +221,20 @@ class ProfileTest < Minitest::Test
     assert_equal 7, profile.partition
   end
 
+  # A server prints what the cold command prints, so it runs under the
+  # profile's env, its own keys on top.
+  def test_a_servers_env_is_the_profiles_with_its_own_on_top
+    fields = MINITEST.merge("env" => {"SEED" => "0", "P" => "profile {partition}"}, "server" => SERVER)
+
+    assert_equal [{"SEED" => "0", "P" => "7"}, "ruby", "#{BreakCheck::Profiles::SCRIPTS}/s.rb"], build(fields, partition: 7).server.command.call
+  end
+
+  def test_a_server_without_env_runs_under_the_profiles
+    fields = MINITEST.merge("env" => {"SEED" => "0", "S" => "{scripts}"}, "server" => SERVER.except("env"))
+
+    assert_equal [{"SEED" => "0", "S" => BreakCheck::Profiles::SCRIPTS}, "ruby", "#{BreakCheck::Profiles::SCRIPTS}/s.rb"], build(fields).server.command.call
+  end
+
   def test_a_partition_named_only_by_the_server_is_taken
     fields = MINITEST.merge("server" => SERVER)
 

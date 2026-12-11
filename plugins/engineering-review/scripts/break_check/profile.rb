@@ -82,7 +82,7 @@ module BreakCheck
       raise Usage, "#{SETTINGS}: profile #{name} takes no --partition" if partition && !takes
 
       Profile.new(name:, command: command(name, fields, takes, partition), timeout: fields["timeout"], watched: fields["watched"],
-        partition:, server: server(name, fields["server"], takes, partition), **patterns)
+        partition:, server: server(name, fields, takes, partition), **patterns)
     end
 
     def self.check_keys(name, fields)
@@ -143,12 +143,16 @@ module BreakCheck
       end
     end
 
-    # Nil when the profile names no server: a server takes no file list.
+    # Nil when the profile names no server: a server takes no file list. It
+    # prints what the cold command prints, so it runs under the profile's
+    # env, its own keys on top.
     def self.server(name, fields, takes, partition)
-      return unless fields
+      server = fields["server"]
+      return unless server
 
-      run = command(name, fields, takes, partition)
-      ServerSettings.new(command: -> { run.call([]) }, start_timeout: fields["start_timeout"])
+      env = fields.fetch("env", {}).merge(server.fetch("env", {}))
+      run = command(name, server.merge("env" => env), takes, partition)
+      ServerSettings.new(command: -> { run.call([]) }, start_timeout: server["start_timeout"])
     end
 
     # Only for fields `check_values` has passed.

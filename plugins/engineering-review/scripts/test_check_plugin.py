@@ -2128,12 +2128,12 @@ class BreakCheckTest(unittest.TestCase):
         for text in ("| `server` |", "`{scripts}`", "`@@break-check ready`", "`@@break-check done <id> <status>`", "closing green run", "cold queue",
                      "`the tests are not green before their breaks (<worker label>: <test files, comma-separated>):`",
                      "`<git common dir>/break-check/partitions/<N>.lock`", "`partition_claims.rb`", "`server_executor.rb`", "`server_process.rb`",
-                     "`scripts/test_break_server/kit.rb`", "[server.md](server.md)"):
+                     "`scripts/test_break_server/kit.rb`", "[server.md](server.md)", "the profile's `env` with the server's own on top"):
             self.assertIn(text, contract)
-        for text in ("[contract.md](contract.md#the-protocol)", "kit.rb --root", "`kit.json`", "on a copy", "`@@break-check ready`", "EOF"):
+        for text in ("[contract.md](contract.md#the-protocol)", "the profile's `env` with its own on top", "kit.rb --root", "`kit.json`", "on a copy", "`@@break-check ready`", "EOF"):
             self.assertIn(text, server)
         for doc in (skill, contract, server):
-            for later in ("--jobs", "`parallel`", "worker_owned"):
+            for later in ("--jobs", "`parallel`", "worker_owned", "never reaches"):
                 self.assertNotIn(later, doc)
 
     def test_ep_g4_requires_a_proof_per_branch_and_points_to_break_check(self):
