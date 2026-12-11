@@ -11,15 +11,36 @@ class ServerExecutorTest < Minitest::Test
     @executors&.each(&:stop)
   end
 
-  # These tests raise Interrupt themselves, through Children hooks and the
-  # interrupter. One that escapes the code it meant to interrupt fails its
-  # test: Minitest would end the whole run with it, hiding every result.
+  # The message of every Interrupt these tests raise themselves, through
+  # Children hooks and the interrupter.
+  TEST_INTERRUPT = "break-check test"
+
+  # Such an Interrupt that escapes the code it meant to interrupt fails its
+  # test: Minitest would end the whole run with it, hiding every result. Any
+  # other Interrupt, a Ctrl-C, ends the run as Minitest means it to.
   def capture_exceptions
     super do
       yield
     rescue Interrupt => error
+      raise unless error.message == TEST_INTERRUPT
+
       raise Minitest::Assertion, "Interrupt escaped the code under test at #{error.backtrace&.first}"
     end
+  end
+
+  def test_an_interrupt_these_tests_raise_that_escapes_fails_its_test
+    probe = ServerExecutorTest.new("probe")
+
+    probe.capture_exceptions { raise Interrupt, TEST_INTERRUPT }
+
+    assert_equal [Minitest::Assertion], probe.failures.map(&:class)
+  end
+
+  def test_any_other_interrupt_ends_the_run
+    probe = ServerExecutorTest.new("probe")
+
+    assert_raises(Interrupt) { probe.capture_exceptions { raise Interrupt } }
+    assert_empty probe.failures
   end
 
   def test_a_server_executor_is_a_server_alive_once_started
@@ -413,6 +434,21 @@ class ServerExecutorTest < Minitest::Test
     end
   end
 
+  # A lock whose second synchronize, `during`'s disarm, first takes the
+  # interrupt an interrupter sends as the block ends.
+  class LateInterruptLock < Mutex
+    def synchronize
+      @calls = (@calls || 0) + 1
+      Thread.current.raise(Interrupt, TEST_INTERRUPT) if @calls == 2
+      super
+    end
+  end
+
+  def test_an_interrupt_sent_as_the_block_ends_leaves_the_blocks_outcome
+    assert_equal :done, Interrupter.new(LateInterruptLock.new, false).during { :done }
+    assert_raises(BreakCheck::NotStarted) { Interrupter.new(LateInterruptLock.new, false).during { raise BreakCheck::NotStarted } }
+  end
+
   # Children that raise Interrupt once, right after they reaped a group: the
   # moment an executor must already have forgotten its pid.
   class InterruptedAfterReap < BreakCheck::Children
@@ -430,7 +466,7 @@ class ServerExecutorTest < Minitest::Test
       return result if @interrupted
 
       @interrupted = true
-      raise Interrupt
+      raise Interrupt, TEST_INTERRUPT
     end
   end
 
@@ -443,7 +479,7 @@ class ServerExecutorTest < Minitest::Test
       return super if @interrupted
 
       @interrupted = true
-      raise Interrupt
+      raise Interrupt, TEST_INTERRUPT
     end
   end
 
@@ -455,7 +491,7 @@ class ServerExecutorTest < Minitest::Test
       return super if @interrupted
 
       @interrupted = true
-      raise Interrupt
+      raise Interrupt, TEST_INTERRUPT
     end
   end
 
@@ -465,7 +501,7 @@ class ServerExecutorTest < Minitest::Test
 
     def add(pid)
       @spawned = pid
-      raise Interrupt
+      raise Interrupt, TEST_INTERRUPT
     end
   end
 
@@ -479,7 +515,7 @@ class ServerExecutorTest < Minitest::Test
       return super if @adds == 1
 
       @spawned = pid
-      raise Interrupt
+      raise Interrupt, TEST_INTERRUPT
     end
   end
 
@@ -491,14 +527,14 @@ class ServerExecutorTest < Minitest::Test
     def add(pid)
       @spawned = pid
       super
-      raise Interrupt
+      raise Interrupt, TEST_INTERRUPT
     end
 
     def stop(pid)
       return super if @interrupted
 
       @interrupted = true
-      raise Interrupt
+      raise Interrupt, TEST_INTERRUPT
     end
   end
 
@@ -616,20 +652,33 @@ class ServerExecutorTest < Minitest::Test
     executor
   end
 
-  # Raises Interrupt in this thread once the block is true.
   # Raises Interrupt into the test's thread once `ready` holds, and only while
-  # that thread runs `during`'s block. Under the lock, so a block that ends
-  # first, by a regression's error, say, is never interrupted: the test fails
-  # as a test and the run goes on. `stop` kills the thread, never joins it.
+  # that thread runs `during`'s block: a block that ends first, by a
+  # regression's error, say, keeps its own outcome, so the test fails as a
+  # test. The interrupter raises under the lock while armed; `during`
+  # disarms under the lock with interrupts deferred, then drops one sent as
+  # the block ended. `stop` kills the thread, never joins it.
   Interrupter = Struct.new(:lock, :armed, :thread) do
     def during
-      lock.synchronize { self.armed = true }
-      yield
-    ensure
-      lock.synchronize { self.armed = false }
+      Thread.handle_interrupt(Interrupt => :never) do
+        lock.synchronize { self.armed = true }
+        Thread.handle_interrupt(Interrupt => :immediate) { yield }
+      ensure
+        lock.synchronize { self.armed = false }
+        drop_late_interrupt
+      end
     end
 
     def stop = thread.kill
+
+    private
+
+    # Entering an :immediate block delivers an interrupt deferred until now.
+    def drop_late_interrupt
+      Thread.handle_interrupt(Interrupt => :immediate) { nil }
+    rescue Interrupt => error
+      raise unless error.message == TEST_INTERRUPT
+    end
   end
 
   def interrupt_once(&ready)
@@ -637,7 +686,7 @@ class ServerExecutorTest < Minitest::Test
     interrupter = Interrupter.new(Mutex.new, false)
     interrupter.thread = Thread.new do
       wait_for { interrupter.armed && ready.call }
-      interrupter.lock.synchronize { runner.raise(Interrupt) if interrupter.armed }
+      interrupter.lock.synchronize { runner.raise(Interrupt, TEST_INTERRUPT) if interrupter.armed }
     end
     interrupter
   end
