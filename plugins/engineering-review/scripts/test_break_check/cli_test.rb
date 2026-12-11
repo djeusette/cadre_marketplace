@@ -649,7 +649,8 @@ class CliTest < Minitest::Test
 
   # Kills what a failed test left behind: the child CLI, unless it was
   # reaped already (its pid may be another process's now), and the
-  # server's group.
+  # server's group, read from .server_pid when the test never got it: the
+  # CLI may have spawned it after the test gave up waiting.
   def leave_nothing(pid, group)
     begin
       Process.kill("KILL", pid) if pid && !Process.wait(pid, Process::WNOHANG)
@@ -657,7 +658,8 @@ class CliTest < Minitest::Test
     rescue Errno::ECHILD, Errno::ESRCH
       nil
     end
-    Process.kill("KILL", -group) if group && !group_gone?(group)
+    group ||= File.read(".server_pid").to_i if File.size?(".server_pid")
+    Process.kill("KILL", -group) if group&.positive? && !group_gone?(group)
   rescue Errno::ESRCH, Errno::EPERM
     nil
   end

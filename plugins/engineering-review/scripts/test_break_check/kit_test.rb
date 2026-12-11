@@ -191,6 +191,9 @@ class KitTest < Minitest::Test
           Process.kill("KILL", pid)
           Process.wait(pid)
         end
+        # Read again: the kit may have spawned it after wait_for gave up.
+        server ||= File.read(".server_pid").to_i if File.size?(".server_pid")
+        Process.kill("KILL", -server) if server&.positive? && !group_gone?(server)
       end
     end
   end

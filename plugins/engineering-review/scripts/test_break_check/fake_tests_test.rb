@@ -53,6 +53,19 @@ class FakeTestsTest < Minitest::Test
     end
   end
 
+  # A test, the kit or the CLI spawns every fake server: one whose parent
+  # is gone was left by a failed test or a broken stop, and ends.
+  def test_a_server_whose_parent_is_gone_ends
+    with_repo(".server_mode" => "never_ready") do
+      spawner = "pid = Process.spawn(*ARGV, pgroup: true, out: File::NULL); sleep 0.05 until File.exist?(\".server_starts\"); puts pid"
+      server = IO.popen([RbConfig.ruby, "-e", spawner, RbConfig.ruby, FakeProfile::FAKE_SERVER], &:read).to_i
+
+      wait_for(seconds: 10) { group_gone?(server) }
+    ensure
+      Process.kill("KILL", -server) if server&.positive? && !group_gone?(server)
+    end
+  end
+
   def test_a_running_server_is_alive
     with_repo("lib/a.ex" => "mode=pass\n", "test/a_test.exs" => "test") do |root|
       server = Process.spawn("sleep", "30")

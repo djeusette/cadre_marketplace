@@ -8,7 +8,17 @@ require_relative "fake_tests"
 
 $stdout.sync = true
 $stderr.sync = true
-start = File.exist?(".server_mode") ? File.read(".server_mode").strip : "normal"
+
+# A test, the kit or the CLI spawns every fake server: once that parent is
+# gone, a failed test or a broken stop left it, and it ends, whatever its
+# mode.
+parent = Process.ppid
+Thread.new do
+  sleep 0.2 while Process.ppid == parent
+  exit!(0)
+end
+
+start =File.exist?(".server_mode") ? File.read(".server_mode").strip : "normal"
 # Another server of this tree still running, read before this one names
 # itself in .server_pid: a server holding a partition's database refuses.
 crowded = %w[exclusive exclusive_ignore_eof].include?(start) && FakeTests.server_state == "true"

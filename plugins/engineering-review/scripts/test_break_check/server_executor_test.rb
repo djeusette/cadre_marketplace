@@ -6,9 +6,18 @@ class ServerExecutorTest < Minitest::Test
   include RepoHelper
   include ExecutorContract
 
-  # Every server a test starts is stopped, whatever the test did.
+  # Every server a test starts is stopped, whatever the test did: one stop
+  # that raises skips neither the others nor the groups `children` still
+  # tracks, and its error is raised once they are stopped.
   def teardown
-    @executors&.each(&:stop)
+    errors = (@executors || []).filter_map do |executor|
+      executor.stop
+      nil
+    rescue StandardError, Interrupt => error
+      error
+    end
+    @children&.stop_all
+    raise errors.first if errors.any?
   end
 
   # The message of every Interrupt these tests raise themselves, through
