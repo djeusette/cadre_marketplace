@@ -460,7 +460,7 @@ class CliTest < Minitest::Test
 
       interrupt(pid)
 
-      wait_for(seconds: 60) { group_gone?(server) }
+      assert group_gone?(server), "the server outlived the interrupted run"
       refute File.exist?("#{root}/.breaks/child")
       refute File.exist?(".cold_log"), "the run went on past the signal"
     ensure
@@ -480,7 +480,7 @@ class CliTest < Minitest::Test
 
       assert_empty BreakCheck::Ledger.new(root).entries
       refute_includes File.read("out.txt"), "caught"
-      wait_for(seconds: 60) { group_gone?(server) }
+      assert group_gone?(server), "the server outlived the interrupted run"
       assert_equal ["mode=pass\n", "mode=pass\n"], [File.read("lib/a.ex"), File.read("lib/b.ex")]
       assert_empty Dir["#{root}/.breaks/journal/*"]
       refute File.exist?("#{root}/.breaks/child")

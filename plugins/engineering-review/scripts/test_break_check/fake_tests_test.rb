@@ -54,13 +54,26 @@ class FakeTestsTest < Minitest::Test
   end
 
   # A test, the kit or the CLI spawns every fake server: one whose parent
-  # is gone was left by a failed test or a broken stop, and ends.
-  def test_a_server_whose_parent_is_gone_ends
+  # has been gone for its grace was left by a failed test or a broken stop,
+  # and ends.
+  def test_a_server_whose_parent_is_gone_ends_after_its_grace
     with_repo(".server_mode" => "never_ready") do
-      spawner = "pid = Process.spawn(*ARGV, pgroup: true, out: File::NULL); sleep 0.05 until File.exist?(\".server_starts\"); puts pid"
-      server = IO.popen([RbConfig.ruby, "-e", spawner, RbConfig.ruby, FakeProfile::FAKE_SERVER], &:read).to_i
+      server = orphan_server("FAKE_SERVER_ORPHAN_GRACE" => "0.5")
 
       wait_for(seconds: 10) { group_gone?(server) }
+    ensure
+      Process.kill("KILL", -server) if server&.positive? && !group_gone?(server)
+    end
+  end
+
+  # Within its grace an orphan lives on, so a test that kills a server's
+  # parent still sees whether the runner stopped it.
+  def test_an_orphaned_server_lives_through_its_grace
+    with_repo(".server_mode" => "never_ready") do
+      server = orphan_server({})
+      sleep 1
+
+      refute group_gone?(server), "the orphan ended before its grace"
     ensure
       Process.kill("KILL", -server) if server&.positive? && !group_gone?(server)
     end
@@ -80,5 +93,13 @@ class FakeTestsTest < Minitest::Test
         Process.wait(server)
       end
     end
+  end
+  private
+
+  # A fake server in its own group, whose parent has exited once the server
+  # started; `env` reaches the server.
+  def orphan_server(env)
+    spawner = "pid = Process.spawn(*ARGV, pgroup: true, out: File::NULL); sleep 0.05 until File.exist?(\".server_starts\"); puts pid"
+    IO.popen([env, RbConfig.ruby, "-e", spawner, RbConfig.ruby, FakeProfile::FAKE_SERVER], &:read).to_i
   end
 end

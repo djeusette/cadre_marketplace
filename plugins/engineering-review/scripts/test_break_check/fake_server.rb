@@ -9,12 +9,15 @@ require_relative "fake_tests"
 $stdout.sync = true
 $stderr.sync = true
 
-# A test, the kit or the CLI spawns every fake server: once that parent is
-# gone, a failed test or a broken stop left it, and it ends, whatever its
-# mode.
+# A test, the kit or the CLI spawns every fake server: once that parent has
+# been gone for the grace, a failed test or a broken stop left it, and it
+# ends, whatever its mode. The grace outlasts any test's wait, so a test
+# that kills a server's parent still sees whether the runner stopped it.
 parent = Process.ppid
+orphan_grace = Float(ENV.fetch("FAKE_SERVER_ORPHAN_GRACE", "120"))
 Thread.new do
   sleep 0.2 while Process.ppid == parent
+  sleep orphan_grace
   exit!(0)
 end
 
