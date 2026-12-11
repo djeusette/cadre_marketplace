@@ -288,6 +288,21 @@ class RunTest < Minitest::Test
     end
   end
 
+  # The fake server's run locks lib/a.ex, so its restore fails mid-chunk,
+  # with the server still up.
+  def test_a_server_a_run_that_fails_a_restore_started_is_gone_when_it_raises
+    with_repo(FILES) do
+      children = Class.new(BreakCheck::Children) { def stop_all = nil }.new(Dir.pwd)
+      run = BreakCheck::Run.new(profile: FakeProfile.call(server: true), out: StringIO.new, children:)
+
+      assert_raises(BreakCheck::RestoreFailed) { run.call([mode_break("lock_file")]) }
+      assert_equal "false", FakeTests.server_state, "the server outlived the failed restore"
+    ensure
+      File.chmod(0o644, "lib/a.ex")
+      kill_server
+    end
+  end
+
   private
 
   def run_breaks(breaks, out: StringIO.new, timeout: 10, server: false)
