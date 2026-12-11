@@ -81,7 +81,7 @@ class KitRefusalTest < Minitest::Test
     end
   end
 
-  def files(fields =FakeProfile.fields(server: true))
+  def files(fields = FakeProfile.fields(server: true))
     {"lib/a.ex" => "mode=pass\nx = 1\n", "test/a_test.exs" => "test", "kit.json" => KIT_JSON,
      "breaks.json" => JSON.generate([brk(from: "x = 1", to: "x = 2").to_h]),
      ".break-check.json" => RepoHelper.settings({"fake" => fields})}
