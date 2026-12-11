@@ -354,8 +354,10 @@ defmodule BreakServer do
   # The argument, or the project's own `elixirc_options`, as mix reads them.
   defp warnings_as_errors?(argv) do
     "--warnings-as-errors" in argv or
-      Keyword.get(Mix.Project.config()[:elixirc_options] || [], :warnings_as_errors, false)
+      Keyword.get(elixirc_options(), :warnings_as_errors, false)
   end
+
+  defp elixirc_options, do: Mix.Project.config()[:elixirc_options] || []
 
   # Loads the test helper as `mix test` does, with no at-exit run, and
   # records what each request goes back to. A request recompiles modules
@@ -499,7 +501,7 @@ defmodule BreakServer do
   # The project's `elixirc_options` that are compiler options, as mix
   # compiles with them; the server reads `warnings_as_errors` itself.
   defp project_compiler_options do
-    Keyword.take(Mix.Project.config()[:elixirc_options] || [], Code.available_compiler_options())
+    Keyword.take(elixirc_options(), Code.available_compiler_options())
   end
 
   defp next_batch([]), do: {nil, []}
