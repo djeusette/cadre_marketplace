@@ -52,12 +52,16 @@ class RequestTest < Minitest::Test
   # server: the parallel compiler stops the files still compiling, not those
   # already done. Their tests neither run nor stay queued: a module still
   # queued once the request deleted it crashes a module runner in the next
-  # run, which logs it.
+  # run, which logs it. The helper includes the marker test's tag, which
+  # would win over any exclusion.
   def test_a_test_file_that_fails_late_leaves_no_test_queued
     fresh_copy do |root|
+      File.write(File.join(root, "test/test_helper.exs"), "ExUnit.configure(include: [:marked])\n", mode: "a")
       File.write(File.join(root, "test/marker_test.exs"), <<~EXS)
         defmodule BreakFixture.MarkerTest do
           use ExUnit.Case, async: true
+
+          @moduletag :marked
 
           test "leaves a marker", do: File.write!("marker", "ran")
         end

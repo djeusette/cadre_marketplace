@@ -81,12 +81,14 @@ defmodule BreakServer.Plan do
   each batch compiled after the one before: a manifest source compiles
   itself, an external resource the sources that read it. A path that is
   neither is `{:cold, reason}`: only a cold run can say what it changes.
+  So is a file defining one of `replaced`, the modules the server can't
+  put back as they were at its start.
   """
-  def files(%{sources: sources, externals: externals}, changed) do
+  def files(%{sources: sources, externals: externals}, changed, replaced) do
     touched = Map.new(changed, &{&1, sources_touched(&1, sources, externals)})
 
     case Enum.find(changed, &(touched[&1] == [])) do
-      nil -> {:ok, [changed |> Enum.flat_map(&touched[&1]) |> Enum.uniq()]}
+      nil -> batch(changed |> Enum.flat_map(&touched[&1]) |> Enum.uniq(), sources, replaced)
       path -> {:cold, "#{path} is not a source mix compiles"}
     end
   end
@@ -94,6 +96,13 @@ defmodule BreakServer.Plan do
   defp sources_touched(path, sources, externals) do
     itself = if Map.has_key?(sources, path), do: [path], else: []
     itself ++ Map.get(externals, path, [])
+  end
+
+  defp batch(files, sources, replaced) do
+    case Enum.find(Enum.flat_map(files, &sources[&1].modules), &MapSet.member?(replaced, &1)) do
+      nil -> {:ok, [files]}
+      module -> {:cold, "#{inspect(module)} was not loaded from its beam at start"}
+    end
   end
 end
 
@@ -179,7 +188,14 @@ defmodule BreakServer do
     Application.put_env(:ex_unit, :autorun, false)
     Code.require_file("test/test_helper.exs")
     ExUnit.configure(seed: 0)
-    %{manifest: manifest, md5s: md5s(manifest), ex_unit: Application.get_all_env(:ex_unit)}
+    md5s = md5s(manifest)
+
+    %{
+      manifest: manifest,
+      md5s: md5s,
+      replaced: replaced(md5s),
+      ex_unit: Application.get_all_env(:ex_unit)
+    }
   end
 
   defp md5s(%{sources: sources}) do
@@ -187,6 +203,21 @@ defmodule BreakServer do
       {:module, ^module} = Code.ensure_loaded(module)
       {module, module.module_info(:md5)}
     end
+  end
+
+  # The modules mix built that the test helper replaced: compiled in memory,
+  # or loaded from other code than their beam's. Their beams don't give
+  # their start back.
+  defp replaced(md5s) do
+    for {module, md5} <- md5s,
+        :code.which(module) == [] or beam_md5(module) != md5,
+        into: MapSet.new(),
+        do: module
+  end
+
+  defp beam_md5(module) do
+    {:ok, {^module, md5}} = :beam_lib.md5(:code.where_is_file(~c"#{module}.beam"))
+    md5
   end
 
   defp loop(start) do
@@ -203,7 +234,7 @@ defmodule BreakServer do
   end
 
   defp answer(start, tests, changed) do
-    case Plan.files(start.manifest, changed) do
+    case Plan.files(start.manifest, changed, start.replaced) do
       {:ok, batches} ->
         compile_and_test(start, batches, tests)
 
@@ -217,7 +248,7 @@ defmodule BreakServer do
   # goes back to its start before the answer; one that can't ends the
   # server unanswered.
   defp compile_and_test(start, batches, tests) do
-    before = in_memory()
+    before = %{modules: in_memory(), files: Code.required_files()}
 
     try do
       case compile(batches) do
@@ -225,10 +256,9 @@ defmodule BreakServer do
         :error -> 1
       end
     after
-      # Every module in memory that wasn't before: what the request compiled,
-      # whatever file a module names as its source, a module a failed
-      # compile defined, and the request's test modules.
-      put_back(start, MapSet.difference(in_memory(), before))
+      # A file required again finds its modules gone.
+      Code.unrequire_files(Code.required_files() -- before.files)
+      put_back(start, before.modules)
     end
   end
 
@@ -243,18 +273,44 @@ defmodule BreakServer do
     end)
   end
 
-  # The modules compiled in memory rather than loaded from a beam. When a
-  # request starts, every module mix built is loaded from its beam.
-  defp in_memory, do: for({module, []} <- :code.all_loaded(), into: MapSet.new(), do: module)
+  # The md5 of each module compiled in memory rather than loaded from a beam.
+  defp in_memory do
+    for {module, []} <- :code.all_loaded(), into: %{}, do: {module, module.module_info(:md5)}
+  end
 
-  defp put_back(start, modules) do
-    case Restore.call(start.md5s, modules) do
+  defp put_back(start, before) do
+    case leak(start.md5s, before) do
       :ok ->
         :ok
 
       {:leak, message} ->
         IO.puts(:stderr, message)
         System.halt(1)
+    end
+  end
+
+  # Every module new in memory since `before` goes: what the request
+  # compiled, whatever file a module names as its source, a module a failed
+  # compile defined, and the request's test modules. Every module mix built
+  # whose md5 moved goes back to its beam. A module of the test helper's,
+  # with no beam, that changed or went can't come back.
+  defp leak(start_md5s, before) do
+    now = in_memory()
+    new = now |> Map.drop(Map.keys(before)) |> Map.keys()
+    moved = for {module, md5} <- start_md5s, module.module_info(:md5) != md5, do: module
+
+    changed =
+      for {module, md5} <- before,
+          not Map.has_key?(start_md5s, module),
+          Map.get(now, module) != md5,
+          do: module
+
+    case changed do
+      [] ->
+        Restore.call(start_md5s, Enum.uniq(new ++ moved))
+
+      [module | _] ->
+        {:leak, "cannot put #{inspect(module)} back: its md5 differs from the start"}
     end
   end
 
@@ -275,11 +331,11 @@ defmodule BreakServer do
   end
 
   # The test files that did compile queued their modules in ExUnit's server:
-  # a silent run that excludes every test takes them out without running
-  # their code, so the next request runs only its own. The loop puts the
-  # formatters and the filters back.
+  # a silent run that excludes every test, and includes none, takes them out
+  # without running their code, so the next request runs only its own. The
+  # loop puts the formatters and the filters back.
   defp drain_queued_tests do
-    ExUnit.configure(formatters: [], exclude: [:test])
+    ExUnit.configure(formatters: [], include: [], exclude: [:test])
     ExUnit.run()
   end
 
