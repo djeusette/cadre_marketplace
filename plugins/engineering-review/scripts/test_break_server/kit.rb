@@ -24,6 +24,7 @@ require_relative "../break_check/cold_executor"
 require_relative "../break_check/partition_claims"
 require_relative "../break_check/profile"
 require_relative "../break_check/server_executor"
+require_relative "../break_check/server_process"
 require_relative "../break_check/tree_worker"
 require_relative "../break_check/workspace"
 
@@ -106,6 +107,9 @@ module BreakServerKit
       eof_between = protocol_checks
       server_checks(expected)
       cold_change if @cold_change
+      # One server of the tree at a time, as in the runner: one holding a
+      # partition's database may refuse a second.
+      @worker.executor.stop
       report("stops on EOF", eof_between + eof_mid_request)
     end
 
@@ -120,19 +124,19 @@ module BreakServerKit
     end
 
     # Checks 2 and 3 on one raw server: ready once, before any done line, and
-    # the spoof test's request ending with its own id, the second time it
-    # runs: a ready line printed after a request's done line comes before
-    # the next done line. Its stdin is closed after them: the problems of
-    # stopping on EOF between requests.
+    # the spoof test's requests ending with their own ids. It runs twice: a
+    # ready line printed after a request's done line comes before the next
+    # done line. Its stdin is closed after them: the problems of stopping on
+    # EOF between requests.
     def protocol_checks
       raw = RawServer.new(@profile.server, @root, @children)
-      raw.start.await_ready
-      raw.request([@spoof_test], timeout: @profile.timeout)
+      raw.await_ready
+      first = raw.request([@spoof_test], timeout: @profile.timeout)
       own = raw.request([@spoof_test], timeout: @profile.timeout)
       gone = raw.close_and_wait
       kinds = raw.protocol_lines
       report("ready once", (kinds.rindex(:ready) == 0) ? [] : ["its ready and done lines came as: #{kinds.join(", ")}"])
-      report("own id", [*own])
+      report("own id", [*first, *own].uniq)
       gone ? [] : ["between requests, its group was still there #{GRACE} s after EOF"]
     rescue BreakCheck::NotStarted => error
       ["ready once", "own id"].each { report(_1, [not_started(error)]) }
@@ -174,7 +178,7 @@ module BreakServerKit
     # Check 7, mid-request: stdin closed 0.5 s into the slow test's request.
     def eof_mid_request
       raw = RawServer.new(@profile.server, @root, @children)
-      raw.start.await_ready
+      raw.await_ready
       raw.send_request([@slow_test])
       sleep 0.5
       raw.close_and_wait ? [] : ["mid-request, its group was still there #{GRACE} s after EOF"]
@@ -203,9 +207,13 @@ module BreakServerKit
       "#{outcome.label} ← #{outcome.tests_failed.join(", ")}"
     end
 
+    # The worker's server stops before the new one starts. A command that
+    # can't run is a server that didn't start, as the runner reads it.
     def start_server
-      server = BreakCheck::ServerExecutor.new(profile: @profile, root: @root, children: @children)
-      @worker.replace_executor(server.start)
+      @worker.replace_executor(BreakCheck::ServerExecutor.new(profile: @profile, root: @root, children: @children))
+      @worker.executor.start
+    rescue SystemCallError => error
+      raise BreakCheck::NotStarted, error.message
     end
 
     def cold_executor = BreakCheck::ColdExecutor.new(profile: @profile, root: @root, children: @children).start
@@ -220,7 +228,6 @@ module BreakServerKit
         @out.puts "FAIL #{check}: #{problems.join("; ")}"
       end
     end
-
   end
 
   # A server process read line by line, without the ServerExecutor between:
@@ -229,35 +236,18 @@ module BreakServerKit
     READY = BreakCheck::ServerExecutor::READY
     DONE = BreakCheck::ServerExecutor::DONE
 
+    # Spawns the server. A command that can't run is a server that didn't
+    # start, as the runner reads it.
     def initialize(settings, root, children)
       @settings = settings
-      @root = root
-      @children = children
       @seen = []
-    end
-
-    # Its output and stderr go to one pipe a thread drains, so it never
-    # blocks on a full pipe.
-    def start
-      env, program, *args = @settings.command.call
-      server_stdin, @stdin = IO.pipe
-      @output, server_output = IO.pipe(Encoding::UTF_8)
-      # [program, program]: a command of one string never runs through the shell.
-      @pid = Process.spawn(env, [program, program], *args, in: server_stdin, out: server_output, err: server_output, pgroup: true, chdir: @root)
-      @children.add(@pid)
-      @lines = Queue.new
-      @reader = Thread.new do
-        @output.each_line { @lines << _1.scrub }
-        @lines.close
-      end
-      self
-    ensure
-      server_stdin&.close
-      server_output&.close
+      @server = BreakCheck::ServerProcess.new(settings.command.call, root:, children:)
+    rescue SystemCallError => error
+      raise BreakCheck::NotStarted, error.message
     end
 
     def await_ready
-      deadline = clock + @settings.start_timeout
+      deadline = BreakCheck.clock + @settings.start_timeout
       while (line = next_line(deadline))
         return self if line.chomp == READY
       end
@@ -270,7 +260,7 @@ module BreakServerKit
       id = send_request(tests)
       return "it stopped reading its stdin" unless id
 
-      deadline = clock + timeout
+      deadline = BreakCheck.clock + timeout
       while (line = next_line(deadline))
         done = DONE.match(line.delete_suffix("\n"))
         return if done && done[1] == id
@@ -281,7 +271,7 @@ module BreakServerKit
     # The request's id, or nil when the server no longer reads its stdin.
     def send_request(tests)
       id = SecureRandom.hex(8)
-      @stdin.write("#{JSON.generate({"id" => id, "tests" => tests, "changed" => []})}\n")
+      @server.stdin.write("#{JSON.generate({"id" => id, "tests" => tests, "changed" => []})}\n")
       id
     rescue Errno::EPIPE
       nil
@@ -291,10 +281,10 @@ module BreakServerKit
     # within GRACE seconds. Its leader is never reaped here, so its pid
     # still names this group when `stop` kills it.
     def close_and_wait
-      @stdin.close
-      deadline = clock + GRACE
+      @server.stdin.close
+      deadline = BreakCheck.clock + GRACE
       while group_alive?
-        return false if clock >= deadline
+        return false if BreakCheck.clock >= deadline
 
         sleep 0.1
       end
@@ -314,11 +304,8 @@ module BreakServerKit
 
     # Kills and reaps its group, and closes its pipes.
     def stop
-      @children.kill(@pid) if @pid
-      @pid = nil
-      @stdin&.close
-      @reader&.kill
-      @output&.close
+      @server.kill
+      @server.release
     end
 
     private
@@ -327,17 +314,15 @@ module BreakServerKit
     def group_alive?
       IO.popen(["ps", "-A", "-o", "pgid=,stat="], &:read).lines.any? do |line|
         pgid, stat = line.split
-        pgid.to_i == @pid && !stat.start_with?("Z")
+        pgid.to_i == @server.pid && !stat.start_with?("Z")
       end
     end
 
     def next_line(deadline)
-      line = @lines.pop(timeout: deadline - clock)
+      line = @server.next_line(deadline)
       @seen << line if line
       line
     end
-
-    def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   end
 end
 

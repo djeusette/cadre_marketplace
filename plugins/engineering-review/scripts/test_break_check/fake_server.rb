@@ -8,12 +8,16 @@ require_relative "fake_tests"
 
 $stdout.sync = true
 $stderr.sync = true
+start = File.exist?(".server_mode") ? File.read(".server_mode").strip : "normal"
+# Another server of this tree still running, read before this one names
+# itself in .server_pid: a server holding a partition's database refuses.
+crowded = start == "exclusive" && FakeTests.server_state == "true"
 File.write(".server_starts", "start\n", mode: "a")
 File.write(".server_pid", Process.pid.to_s)
-start = File.exist?(".server_mode") ? File.read(".server_mode").strip : "normal"
 
 case start
 when "never_ready" then sleep
+when "exclusive" then exit 3 if crowded
 when "refuse"
   puts "Another mix test run is using this partition"
   sleep
@@ -92,6 +96,7 @@ SERVER_MODES = {"server_misses" => ["", "pass"], "crlf" => ["", "pass"], "ready_
 
 leaked = false
 broke = false
+spoofed = false
 loop do
   request = requests.pop
   id, tests, changed = request.values_at("id", "tests", "changed")
@@ -115,6 +120,11 @@ loop do
   if tests.any? { _1.include?("spoof") }
     puts "@@break-check done 00000000 0"
     next if start == "wrong_id"
+    # Misses its own id on its first spoof request only.
+    if start == "wrong_id_once" && !spoofed
+      spoofed = true
+      next
+    end
   end
   next done(id, "cold") if changed.any? { _1.include?("cold_change") }
 

@@ -28,13 +28,50 @@ class KitTest < Minitest::Test
   end
 
   def test_a_server_that_never_answers_with_its_own_id_fails_own_id_only
-    with_repo(fixture(mode: "wrong_id")) do |root|
+    with_repo(fixture(mode: "wrong_id", timeout: 3)) do |root|
       code, out = kit("--root", root, "--profile", "fake")
 
       assert_equal 1, code
-      assert_equal ["FAIL own id: no done line with its own id within 8s"], out.lines(chomp: true).grep(/\AFAIL/)
+      assert_equal ["FAIL own id: no done line with its own id within 3s"], out.lines(chomp: true).grep(/\AFAIL/)
       assert_equal CHECKS.size, out.lines.size
       assert_no_process_left
+    end
+  end
+
+  # Its first spoof request, the warm-up, is the one it misses.
+  def test_a_server_that_misses_its_own_id_once_fails_own_id
+    with_repo(fixture(mode: "wrong_id_once", timeout: 3)) do |root|
+      code, out = kit("--root", root, "--profile", "fake")
+
+      assert_equal 1, code
+      assert_equal ["FAIL own id: no done line with its own id within 3s"], out.lines(chomp: true).grep(/\AFAIL/)
+    end
+  end
+
+  # The fake refuses to start while another server of the tree still runs,
+  # as one holding a partition's database would: the kit stops each server
+  # before it starts the next.
+  def test_a_server_that_cannot_run_beside_another_passes_every_check
+    with_repo(fixture(mode: "exclusive")) do |root|
+      code, out = kit("--root", root, "--profile", "fake")
+
+      assert_equal [0, CHECKS.map { "ok #{_1}" }], [code, out.lines(chomp: true)]
+    end
+  end
+
+  # As the runner reads one at a server's start: the server didn't start.
+  def test_a_server_command_that_does_not_exist_fails_every_server_check
+    fields = FakeProfile.fields(server: true)
+    fields["server"] = fields["server"].merge("command" => ["/nonexistent/server"])
+    with_repo(fixture(kit: KIT_JSON.except("cold_change")).merge(".break-check.json" => RepoHelper.settings({"fake" => fields}))) do |root|
+      code, out = kit("--root", root, "--profile", "fake")
+
+      reason = "server didn't start (No such file or directory - /nonexistent/server)"
+      assert_equal [1, ["ok cold verdicts", "FAIL ready once: #{reason}", "FAIL own id: #{reason}",
+        "FAIL same verdicts, file order: #{reason}", "FAIL same verdicts, reverse order: #{reason}",
+        "FAIL back to start: #{reason}", "FAIL stops on EOF: between requests, #{reason}; mid-request, #{reason}"]],
+        [code, out.lines(chomp: true)]
+      refute File.exist?(".breaks/child"), "a process is still tracked"
     end
   end
 
@@ -96,7 +133,7 @@ class KitTest < Minitest::Test
   # server, so the file order, which runs the leak last, agrees.
   def test_a_server_that_leaks_state_fails_the_order_that_runs_a_break_after_the_leak
     breaks = [brk(name: "x", from: "x = 1", to: "x = 2"), mode_break("leak")]
-    with_repo(fixture(breaks:, kit: KIT_JSON.merge("cold_change" => "lib/a.ex"))) do |root|
+    with_repo(fixture(breaks:, kit: KIT_JSON.merge("cold_change" => "lib/a.ex"), timeout: 3)) do |root|
       code, out = kit("--root", root, "--profile", "fake")
 
       assert_equal 1, code
@@ -122,34 +159,42 @@ class KitTest < Minitest::Test
     end
   end
 
+  # Ruby's own INT and TERM handlers raise: the kit's ensure stops the
+  # server. INT reaches the kit with Ruby's default handler, even when this
+  # test runs with INT ignored, which the kit would inherit.
   def test_an_interrupted_kit_stops_and_reaps_its_server
-    with_repo(fixture(mode: "deaf")) do |root|
-      pid = Process.spawn(RbConfig.ruby, KIT, "--root", root, "--profile", "fake", out: File::NULL, err: File::NULL)
-      wait_for { File.exist?(".server_pid") }
-      server = File.read(".server_pid").to_i
+    %w[INT TERM].each do |signal|
+      with_repo(fixture(mode: "deaf")) do |root|
+        previous = trap("INT", "DEFAULT")
+        pid = Process.spawn(RbConfig.ruby, KIT, "--root", root, "--profile", "fake", out: File::NULL, err: File::NULL)
+        trap("INT", previous)
+        wait_for { File.exist?(".server_pid") }
+        server = File.read(".server_pid").to_i
 
-      Process.kill("TERM", pid)
-      Process.wait(pid)
-      pid = nil
+        Process.kill(signal, pid)
+        _, status = Process.wait2(pid)
+        pid = nil
 
-      assert group_gone?(server), "the interrupted kit's server is still there"
-      refute File.exist?(".breaks/child"), "a process is still tracked"
-    ensure
-      if pid
-        Process.kill("KILL", pid)
-        Process.wait(pid)
+        assert_equal Signal.list.fetch(signal), status.termsig, "the kit did not end by #{signal}"
+        assert group_gone?(server), "the kit's server is still there after #{signal}"
+        refute File.exist?(".breaks/child"), "a process is still tracked after #{signal}"
+      ensure
+        if pid
+          Process.kill("KILL", pid)
+          Process.wait(pid)
+        end
       end
     end
   end
 
   # A caught break whose two names a server prints in another order than a
   # cold run, one not caught, and one that doesn't compile.
-  def fixture(mode: nil, kit: KIT_JSON, start_timeout: 5, breaks: nil)
+  def fixture(mode: nil, kit: KIT_JSON, start_timeout: 5, breaks: nil, timeout: 8)
     breaks ||= [mode_break("two_failures"), brk(name: "x", from: "x = 1", to: "x = 2"), mode_break("compile")]
     {"lib/a.ex" => "mode=pass\nx = 1\n", "lib/cold_change.ex" => "cold\n", "test/a_test.exs" => "test",
      "test/spoof_test.exs" => "test", "test/slow_test.exs" => "test", "kit.json" => JSON.generate(kit),
      "breaks.json" => JSON.generate(breaks.map(&:to_h)),
-     ".break-check.json" => RepoHelper.settings({"fake" => FakeProfile.fields(server: true, timeout: 8, start_timeout:)}),
+     ".break-check.json" => RepoHelper.settings({"fake" => FakeProfile.fields(server: true, timeout:, start_timeout:)}),
      **(mode ? {".server_mode" => mode} : {})}
   end
 

@@ -72,16 +72,6 @@ class KitRefusalTest < Minitest::Test
     end
   end
 
-  # A server command that does not exist raises, as it does in the runner.
-  def test_a_server_command_that_does_not_exist_raises_and_leaves_no_process
-    fields = FakeProfile.fields(server: true)
-    fields["server"] = fields["server"].merge("command" => ["/nonexistent/server"])
-    with_repo(files(fields)) do |root|
-      assert_raises(Errno::ENOENT) { kit("--root", root, "--profile", "fake") }
-      refute File.exist?(".breaks/child"), "a process is still tracked"
-    end
-  end
-
   def files(fields = FakeProfile.fields(server: true))
     {"lib/a.ex" => "mode=pass\nx = 1\n", "test/a_test.exs" => "test", "kit.json" => KIT_JSON,
      "breaks.json" => JSON.generate([brk(from: "x = 1", to: "x = 2").to_h]),
