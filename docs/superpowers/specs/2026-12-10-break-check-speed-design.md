@@ -318,7 +318,7 @@ Extensive means each of these, all in CI, one job per stack:
 - **Deployable alone:** no repo profile has a server yet, so every run stays cold; partition claims apply at once, which only refuses what a shared database would have made flaky.
 - **Consumers:** every repo, through partition claims.
 - **Code files:** about 10 — `scripts/break_check/profile.rb`, `run.rb` (becoming the scheduler), `cli.rb`, `workspace.rb` (becoming `TreeWorker`), new files for the interfaces, `ColdExecutor`, `ServerExecutor` and the partition claims, `plugin.json`, `marketplace.json` (the kit, fixtures and tests are tests). Larger than the preferred size because the interfaces and the server mode come in together: the plan may put the refactor behind the interfaces, with no change in behaviour, in its own PR first *(my call)*.
-- [ ] PR
+- [x] PR djeusette/cadre_marketplace#56, djeusette/cadre_marketplace#57
 
 ### Increment 2b — The ExUnit server (cadre marketplace)
 
