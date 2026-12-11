@@ -33,12 +33,13 @@ defmodule BreakServer.Manifest do
 
   @doc """
   Reads mix's compile manifest at `path`: each source file's modules, its
-  compile, export and runtime references, and its external resources; for
-  each external resource, the source files that read it; a graph from each
-  module to the modules of every source file whose references name it
-  (`dependents`); and a graph from each module to the modules its source
-  file references at runtime (`calls`). A shape this server doesn't know is
-  an error naming the running Elixir version.
+  compile, export and runtime references, its external resources, and the
+  compile and runtime warnings mix stored for it; for each external
+  resource, the source files that read it; a graph from each module to the
+  modules of every source file whose references name it (`dependents`); and
+  a graph from each module to the modules its source file references at
+  runtime (`calls`). A shape this server doesn't know is an error naming the
+  running Elixir version.
   """
   def load(path) do
     manifest = path |> File.read!() |> :erlang.binary_to_term()
@@ -64,15 +65,17 @@ defmodule BreakServer.Manifest do
   defp known_shape?(_manifest), do: false
 
   defp source(
-         {:source, _size, _mtime, _digest, compile, export, runtime, _env, external, _, _,
-          modules}
+         {:source, _size, _mtime, _digest, compile, export, runtime, _env, external,
+          compile_warnings, runtime_warnings, modules}
        ) do
     %{
       modules: modules,
       compile: compile,
       export: export,
       runtime: runtime,
-      external: Enum.map(external, fn {path, _stat, _digest} -> path end)
+      external: Enum.map(external, fn {path, _stat, _digest} -> path end),
+      compile_warnings: compile_warnings,
+      runtime_warnings: runtime_warnings
     }
   end
 
@@ -153,11 +156,32 @@ defmodule BreakServer.Plan do
     compiled = MapSet.new(compiled)
 
     for {_file, source} <- sources,
-        Enum.any?(source.runtime, &MapSet.member?(compiled, &1)),
+        checked_again?(source, compiled),
         module <- source.modules,
         not MapSet.member?(compiled, module),
         do: module
   end
+
+  @doc """
+  The warnings mix stored for the files a compile leaves alone, which it
+  prints again after each compile: every file's but those of `files`, the
+  files compiled, and without the runtime ones of a file checked again,
+  which that check prints anew.
+  """
+  def stored_warnings(%{sources: sources}, files, compiled) do
+    compiled = MapSet.new(compiled)
+
+    for {_file, source} <- Map.drop(sources, files),
+        warning <- source.compile_warnings ++ stored_runtime_warnings(source, compiled),
+        do: warning
+  end
+
+  defp stored_runtime_warnings(source, compiled) do
+    if checked_again?(source, compiled), do: [], else: source.runtime_warnings
+  end
+
+  defp checked_again?(source, compiled),
+    do: Enum.any?(source.runtime, &MapSet.member?(compiled, &1))
 
   defp sources_touched(path, sources, externals) do
     itself = if Map.has_key?(sources, path), do: [path], else: []
@@ -407,11 +431,14 @@ defmodule BreakServer do
   defp compile_and_test(start, batches, tests) do
     before = %{modules: in_memory(), files: Code.required_files()}
 
-    recheck = fn -> {:runtime, checked_again(start.manifest, before.modules), []} end
+    recheck = fn -> {:runtime, recheck_paths(start.manifest, before.modules), []} end
 
     try do
-      case batches |> compile(recheck) |> fail_on_warnings(start.warnings_as_errors) do
-        :ok -> run_tests(tests)
+      with {:ok, warnings} <- compile(batches, recheck),
+           :ok <- print_stored_warnings(start.manifest, batches, before.modules),
+           :ok <- fail_on_warnings(warnings, start.warnings_as_errors) do
+        run_tests(tests)
+      else
         :error -> 1
       end
     after
@@ -456,24 +483,33 @@ defmodule BreakServer do
   defp next_batch([]), do: {nil, []}
   defp next_batch([batch | later]), do: {batch, later}
 
+  # As mix prints them after a compile that succeeds. Under the flag there
+  # are none: the start compile failed on any.
+  defp print_stored_warnings(manifest, batches, before) do
+    manifest
+    |> Plan.stored_warnings(List.flatten(batches), compiled_since(before))
+    |> Enum.each(&Code.print_diagnostic/1)
+  end
+
   # The compiler printed the warnings; mix's own line says why they fail.
-  defp fail_on_warnings({:ok, [_ | _]}, true) do
+  defp fail_on_warnings([_ | _], true) do
     IO.puts(:stderr, @failed_on_warnings)
     :error
   end
 
-  defp fail_on_warnings({:ok, _warnings}, _warnings_as_errors), do: :ok
-  defp fail_on_warnings(:error, _warnings_as_errors), do: :error
+  defp fail_on_warnings(_warnings, _warnings_as_errors), do: :ok
 
   # Each module mix would check again, with the beam mix built: the
-  # dependents of what this request compiled, the modules new or changed in
-  # memory since `before`.
-  defp checked_again(manifest, before) do
-    compiled = for {module, md5} <- in_memory(), Map.get(before, module) != md5, do: module
-
-    for module <- Plan.checked_again(manifest, compiled),
+  # dependents of what this request compiled.
+  defp recheck_paths(manifest, before) do
+    for module <- Plan.checked_again(manifest, compiled_since(before)),
         do: {module, Path.join(Mix.Project.compile_path(), "#{module}.beam")}
   end
+
+  # What this request compiled: the modules new or changed in memory since
+  # `before`.
+  defp compiled_since(before),
+    do: for({module, md5} <- in_memory(), Map.get(before, module) != md5, do: module)
 
   # The md5 of each module compiled in memory rather than loaded from a beam.
   defp in_memory do

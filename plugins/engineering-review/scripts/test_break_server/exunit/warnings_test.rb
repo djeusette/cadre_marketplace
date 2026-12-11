@@ -86,30 +86,41 @@ class WarningsTest < Minitest::Test
     end
   end
 
-  # The exunit profile's compile_error doesn't read the line: the run only
-  # fails.
+  # The exunit profile's compile_error doesn't read the line, so neither run
+  # reads as a compile error: both fail naming no test.
   def test_warnings_as_errors_in_the_projects_elixirc_options_counts_as_the_flag
-    fresh_copy do |root|
-      mix_exs = File.join(root, "mix.exs")
-      File.write(mix_exs, File.read(mix_exs).sub("deps: []", "deps: [],\n      elixirc_options: [warnings_as_errors: true]"))
-      worker = server(root)
+    brk = fixture_break("double drops m", file: "strict_breaks.json")
 
-      run = broken_run(worker, fixture_break("double drops m", file: "strict_breaks.json"))
+    fresh_copy do |served_root|
+      fresh_copy do |cold_root|
+        [served_root, cold_root].each { strict_options(_1) }
+        worker = server(served_root)
 
-      assert_equal :failed, run.status, run.output
-      assert_includes run.output, FAILED_ON_WARNINGS
-      refute_includes run.output, "Running ExUnit"
+        served, run = classified(worker, brk, "exunit")
+        cold_run = cold_broken_run(brk, root: cold_root)
+        cold = BreakCheck::Classification.call(load_profile(cold_root, "exunit", {}), brk, cold_run)
+
+        assert_equal :failed, run.status, run.output
+        assert_includes run.output, FAILED_ON_WARNINGS
+        refute_includes run.output, "Running ExUnit"
+        assert_includes cold_run.output, FAILED_ON_WARNINGS
+        assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+      end
     end
   end
 
   def test_without_the_flag_the_caller_still_warns
     worker = server(compiled_copy)
+    brk = fixture_break("add renamed", file: "strict_breaks.json")
 
-    served, run = classified(worker, fixture_break("add renamed", file: "strict_breaks.json"), "exunit")
+    served, run = classified(worker, brk, "exunit")
+    cold = cold(brk)
 
     assert_equal :caught, served.result, run.output
     assert_includes run.output, CALLER_WARNS
     refute_includes run.output, FAILED_ON_WARNINGS
+    # Both test files are async: their failures print in any order.
+    assert_equal [cold.result, cold.tests_failed.sort], [served.result, served.tests_failed.sort]
   end
 
   def test_without_the_flag_an_unused_variable_compiles_and_runs
@@ -124,5 +135,10 @@ class WarningsTest < Minitest::Test
   def classified(worker, brk, profile)
     run = broken_run(worker, brk)
     [BreakCheck::Classification.call(load_profile(worker.root, profile, {}), brk, run), run]
+  end
+
+  def strict_options(root)
+    mix_exs = File.join(root, "mix.exs")
+    File.write(mix_exs, File.read(mix_exs).sub("deps: []", "deps: [],\n      elixirc_options: [warnings_as_errors: true]"))
   end
 end

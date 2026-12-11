@@ -177,19 +177,20 @@ module ExunitHelper
     ExunitHelper.touched(worker.root)
   end
 
-  # The cold Outcome of the break, on this class's cold copy.
-  def cold(brk, profile: "exunit", env: {})
-    with_cold_worker(profile, env) { |worker, loaded| BreakCheck::Classification.call(loaded, brk, broken_run(worker, brk)) }
+  # The cold Outcome of the break, on this class's cold copy or on `root`,
+  # a copy no server runs on.
+  def cold(brk, profile: "exunit", env: {}, root: nil)
+    with_cold_worker(profile, env, root) { |worker, loaded| BreakCheck::Classification.call(loaded, brk, broken_run(worker, brk)) }
   end
 
   # The cold TestRun of the break, for a test that reads its output.
-  def cold_broken_run(brk, profile: "exunit", env: {})
-    with_cold_worker(profile, env) { |worker, _| broken_run(worker, brk) }
+  def cold_broken_run(brk, profile: "exunit", env: {}, root: nil)
+    with_cold_worker(profile, env, root) { |worker, _| broken_run(worker, brk) }
   end
 
   # The cold TestRun of `tests` as they are.
-  def cold_green(tests, profile: "exunit", env: {})
-    with_cold_worker(profile, env) { |worker, _| green(worker, tests) }
+  def cold_green(tests, profile: "exunit", env: {}, root: nil)
+    with_cold_worker(profile, env, root) { |worker, _| green(worker, tests) }
   end
 
   def fixture_break(name, file:)
@@ -219,8 +220,8 @@ module ExunitHelper
     "the server did not start (#{error.message}); `#{command.join(" ")}` printed:\n#{output}"
   end
 
-  def with_cold_worker(name, env)
-    root = ExunitHelper.shared_copy(self.class, :cold)
+  def with_cold_worker(name, env, root)
+    root ||= ExunitHelper.shared_copy(self.class, :cold)
     profile = load_profile(root, name, env)
     children = children_for(root)
     worker = BreakCheck::TreeWorker.new(root:, executor: BreakCheck::ColdExecutor.new(profile:, root:, children:), workspace: workspace(root))
