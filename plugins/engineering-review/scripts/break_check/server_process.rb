@@ -19,17 +19,18 @@ module BreakCheck
 
     # Spawns `command`, `[env, program, *args]`, and returns self. An
     # exception before it returns, an interrupt included, stops the server.
-    # The server's pipe ends are closed here, not in an ensure: an exception
-    # raised in an ensure skips the rescue.
+    # The server is tracked before anything else that can be interrupted.
+    # Its pipe ends are closed here, not in an ensure: an exception raised in
+    # an ensure skips the rescue.
     def spawn(command)
       env, program, *args = command
       server_stdin, @stdin = IO.pipe
       @output, server_output = IO.pipe(Encoding::UTF_8)
       # [program, program]: a command of one string never runs through the shell.
       @pid = Process.spawn(env, [program, program], *args, in: server_stdin, out: server_output, err: server_output, pgroup: true, chdir: @root)
+      @children.add(@pid)
       server_stdin.close
       server_output.close
-      @children.add(@pid)
       @lines = Queue.new
       @reader = Thread.new do
         @output.each_line { @lines << _1.scrub }

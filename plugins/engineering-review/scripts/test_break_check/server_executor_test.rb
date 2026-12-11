@@ -11,6 +11,17 @@ class ServerExecutorTest < Minitest::Test
     @executors&.each(&:stop)
   end
 
+  # These tests raise Interrupt themselves, through Children hooks and the
+  # interrupter. One that escapes the code it meant to interrupt fails its
+  # test: Minitest would end the whole run with it, hiding every result.
+  def capture_exceptions
+    super do
+      yield
+    rescue Interrupt => error
+      raise Minitest::Assertion, "Interrupt escaped the code under test at #{error.backtrace&.first}"
+    end
+  end
+
   def test_a_server_executor_is_a_server_alive_once_started
     with_repo(fake_files("pass")) do
       executor = make_executor(timeout: 2)
@@ -378,13 +389,13 @@ class ServerExecutorTest < Minitest::Test
       executor = make_executor(timeout: 60).start
       interrupter = interrupt_once { File.exist?(".hang-pid") }
 
-      assert_raises(Interrupt) { executor.run(["test/a_test.exs"], changed: ["lib/a.ex"]) }
+      assert_raises(Interrupt) { interrupter.during { executor.run(["test/a_test.exs"], changed: ["lib/a.ex"]) } }
 
       assert group_gone?(File.read(".server_pid").to_i), "the interrupted server outlived the request"
       assert_empty children.pids
       refute_predicate executor, :alive?
     ensure
-      interrupter&.join
+      interrupter&.stop
     end
   end
 
@@ -393,12 +404,12 @@ class ServerExecutorTest < Minitest::Test
       executor = make_executor(timeout: 10, start_timeout: 60)
       interrupter = interrupt_once { File.exist?(".server_pid") }
 
-      assert_raises(Interrupt) { executor.start }
+      assert_raises(Interrupt) { interrupter.during { executor.start } }
 
       assert group_gone?(File.read(".server_pid").to_i), "the interrupted server outlived its start"
       assert_empty children.pids
     ensure
-      interrupter&.join
+      interrupter&.stop
     end
   end
 
@@ -606,12 +617,29 @@ class ServerExecutorTest < Minitest::Test
   end
 
   # Raises Interrupt in this thread once the block is true.
+  # Raises Interrupt into the test's thread once `ready` holds, and only while
+  # that thread runs `during`'s block. Under the lock, so a block that ends
+  # first, by a regression's error, say, is never interrupted: the test fails
+  # as a test and the run goes on. `stop` kills the thread, never joins it.
+  Interrupter = Struct.new(:lock, :armed, :thread) do
+    def during
+      lock.synchronize { self.armed = true }
+      yield
+    ensure
+      lock.synchronize { self.armed = false }
+    end
+
+    def stop = thread.kill
+  end
+
   def interrupt_once(&ready)
     runner = Thread.current
-    Thread.new do
-      wait_for(&ready)
-      runner.raise(Interrupt)
+    interrupter = Interrupter.new(Mutex.new, false)
+    interrupter.thread = Thread.new do
+      wait_for { interrupter.armed && ready.call }
+      interrupter.lock.synchronize { runner.raise(Interrupt) if interrupter.armed }
     end
+    interrupter
   end
 
   # An exited child is a zombie until it is reaped: kill(0) can't tell.
