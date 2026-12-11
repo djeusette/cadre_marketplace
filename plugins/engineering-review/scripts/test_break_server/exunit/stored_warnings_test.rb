@@ -47,15 +47,19 @@ class StoredWarningsTest < Minitest::Test
   end
 
   # mix prints the stored warnings only after a compile with no error
-  # (`all_warnings: errors == []`).
+  # (`all_warnings: errors == []`). A cold run of another test may have left
+  # a broken noisy.ex's beam in the cold copy: the green run first compiles
+  # noisy.ex again, else it would compile beside calc.ex, its warning printed
+  # or not as the race between the two goes.
   def test_a_compile_that_fails_prints_no_stored_warnings_as_cold
     brk = fixture_break("add loses its parenthesis", file: "breaks.json")
+    cold_green(["test/calc_test.exs"], root: noisy_copy(:cold))
 
     served = broken_run(server(noisy_copy(:served)), brk)
     cold = cold_broken_run(brk, root: noisy_copy(:cold))
 
     assert_includes served.output, "== Compilation error in file lib/break_fixture/calc.ex =="
-    assert_includes cold.output, "== Compilation error in file lib/break_fixture/calc.ex =="
+    assert_includes cold.output, "Compiling 1 file (.ex)\n\n== Compilation error in file lib/break_fixture/calc.ex =="
     assert_equal [[0, 0], [0, 0]], [counts(served.output), counts(cold.output)], served.output + cold.output
   end
 
