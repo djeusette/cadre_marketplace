@@ -2132,7 +2132,7 @@ class BreakCheckTest(unittest.TestCase):
                      "`<git common dir>/break-check/partitions/<N>.lock`", "`partition_claims.rb`", "`server_executor.rb`", "`server_process.rb`",
                      "`scripts/test_break_server/kit.rb`", "[server.md](server.md)", "the profile's `env` with the server's own on top",
                      "before the first profile's lock and checks", "a server running under the profile's `env` with its own on top",
-                     "beside the Minitest fixture the end-to-end test copies",
+                     "beside the Minitest fixture the end-to-end test copies", "starts no server and claims no partition",
                      "whose cold baseline decides, and replaces the server, with no death", once):
             self.assertIn(text, contract)
         self.assertNotIn("gives the run no server", contract)

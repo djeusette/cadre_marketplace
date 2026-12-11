@@ -571,6 +571,27 @@ class CliTest < Minitest::Test
     end
   end
 
+  # Nothing left to break, nothing to claim: a partition held elsewhere
+  # stops no run whose every break is proven.
+  def test_an_all_proven_run_claims_no_partition
+    parted = FakeProfile.fields.merge("env" => {"PART" => "{partition}"})
+    with_repo(FILES.merge(".break-check.json" => RepoHelper.settings({"parted" => parted}))) do
+      breaks = write_breaks([mode_break("fail")])
+      assert_equal 0, run_cli([breaks, "--partition", "7"]).first
+      lock = File.join(Dir.pwd, ".breaks", "partitions", "7.lock")
+      hold = 'f = File.open(ARGV[0], File::RDWR | File::CREAT); f.flock(File::LOCK_EX); puts "held"; $stdout.flush; sleep'
+      IO.popen([RbConfig.ruby, "-e", hold, lock]) do |child|
+        assert_equal "held\n", child.gets
+
+        code, out = run_cli([breaks, "--partition", "7"])
+
+        assert_equal [0, "proven  mode fail  (fresh in the ledger)\n1 caught, 0 not caught, 0 doesn't compile, 0 inconclusive\n"], [code, out]
+      ensure
+        Process.kill("KILL", child.pid)
+      end
+    end
+  end
+
   def test_a_partition_reaches_the_profile
     with_repo(FILES) do
       code, out = cli([write_breaks([mode_break("fail")]), "--partition", "1"])
