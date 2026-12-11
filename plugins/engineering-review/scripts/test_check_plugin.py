@@ -2119,19 +2119,28 @@ class BreakCheckTest(unittest.TestCase):
         contract = self.read("skills/break-check/contract.md")
         server = self.read("skills/break-check/server.md")
 
-        for text in ("`--cold`", "[server.md](server.md)", "`server didn't start (<reason>): running cold`",
-                     "`partition <N> is held by another break check (<lock path>)`", "tests red before their breaks"):
+        once = "and again after a death, a timeout or a closing run that doesn't pass"
+        for text in ("`--cold`", "[server.md](server.md)", "`server didn't start (<reason>): running cold`", "by hand",
+                     "`partition <N> is held by another break check (<lock path>)`", "tests red before their breaks", once):
             self.assertIn(text, skill)
         self.assertNotIn("tests red before any break", skill)
+        self.assertEqual(1, skill.count("is held by another break check"))
         self.assertIn("\n## The protocol\n", contract)
         self.assertIn("- [The protocol](#the-protocol)", contract)
         for text in ("| `server` |", "`{scripts}`", "`@@break-check ready`", "`@@break-check done <id> <status>`", "closing green run", "cold queue",
                      "`the tests are not green before their breaks (<worker label>: <test files, comma-separated>):`",
                      "`<git common dir>/break-check/partitions/<N>.lock`", "`partition_claims.rb`", "`server_executor.rb`", "`server_process.rb`",
-                     "`scripts/test_break_server/kit.rb`", "[server.md](server.md)", "the profile's `env` with the server's own on top"):
+                     "`scripts/test_break_server/kit.rb`", "[server.md](server.md)", "the profile's `env` with the server's own on top",
+                     "before the first profile's lock and checks", "a server running under the profile's `env` with its own on top",
+                     "beside the Minitest fixture the end-to-end test copies"):
             self.assertIn(text, contract)
-        for text in ("[contract.md](contract.md#the-protocol)", "the profile's `env` with its own on top", "kit.rb --root", "`kit.json`", "on a copy", "`@@break-check ready`", "EOF"):
+        self.assertNotIn("gives the run no server", contract)
+        for text in ("[contract.md](contract.md#the-protocol)", "[contract.md's `.break-check.json`](contract.md#break-checkjson)", "step 4", "step 6",
+                     "kit.rb --root", "`kit.json`", "on a copy", "at the path the fixture's `.break-check.json` names", "pick an N", "by hand",
+                     "`@@break-check ready`", "EOF", once):
             self.assertIn(text, server)
+        for restated in ("every test passed", "a red closing green run", "would merge into the done line"):
+            self.assertNotIn(restated, server)
         for doc in (skill, contract, server):
             for later in ("--jobs", "`parallel`", "worker_owned", "never reaches"):
                 self.assertNotIn(later, doc)
