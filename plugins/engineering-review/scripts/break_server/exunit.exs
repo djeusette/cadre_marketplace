@@ -360,14 +360,11 @@ defmodule BreakServer do
   defp elixirc_options, do: Mix.Project.config()[:elixirc_options] || []
 
   # Loads the test helper as `mix test` does, with no at-exit run, and
-  # records what each request goes back to. A request recompiles modules
-  # that exist, and implementations of protocols consolidated at start,
-  # which mix, compiling before it consolidates, never warns about.
+  # records what each request goes back to.
   defp start(manifest, warnings_as_errors) do
     # Before anything slow: a parent gone while the test helper loads ends
     # the server too. Not before the checks, whose exit 1 EOF would race.
     BreakServer.Stdin.watch(self())
-    Code.compiler_options(ignore_module_conflict: true, ignore_already_consolidated: true)
     Application.ensure_loaded(:ex_unit)
     Application.put_env(:ex_unit, :autorun, false)
     Code.require_file("test/test_helper.exs")
@@ -482,7 +479,7 @@ defmodule BreakServer do
     end
 
     options = [return_diagnostics: true, each_cycle: each_cycle]
-    previous = Code.compiler_options(project_compiler_options())
+    previous = Code.compiler_options(request_compiler_options())
 
     try do
       case Kernel.ParallelCompiler.compile(first, options) do
@@ -499,9 +496,14 @@ defmodule BreakServer do
   end
 
   # The project's `elixirc_options` that are compiler options, as mix
-  # compiles with them; the server reads `warnings_as_errors` itself.
-  defp project_compiler_options do
-    Keyword.take(elixirc_options(), Code.available_compiler_options())
+  # compiles with them (the server reads `warnings_as_errors` itself), and
+  # the server's own on top: a request recompiles modules that exist, and
+  # implementations of protocols consolidated at start, which mix,
+  # compiling before it consolidates, never warns about.
+  defp request_compiler_options do
+    elixirc_options()
+    |> Keyword.take(Code.available_compiler_options())
+    |> Keyword.merge(ignore_module_conflict: true, ignore_already_consolidated: true)
   end
 
   defp next_batch([]), do: {nil, []}

@@ -83,6 +83,30 @@ class WarningsTest < Minitest::Test
     assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
   end
 
+  # A test file loads after protocols are consolidated, under mix test too:
+  # its implementation warns on both sides.
+  def test_a_test_files_late_protocol_implementation_warns_as_cold
+    run = green(server(compiled_copy), ["test/late_impl_test.exs"])
+    cold_run = cold_green(["test/late_impl_test.exs"])
+
+    [run, cold_run].each do |tested|
+      assert_equal :passed, tested.status, tested.output
+      assert_includes tested.output, "an implementation for BreakFixture.LateImplTest.Point has no effect"
+    end
+  end
+
+  # The second request requires the file again, as a new mix test would.
+  def test_a_test_file_redefining_a_module_warns_as_cold_each_time
+    worker = server(compiled_copy)
+    runs = 2.times.map { green(worker, ["test/redefine_counter_test.exs"]) }
+    cold_run = cold_green(["test/redefine_counter_test.exs"])
+
+    [*runs, cold_run].each do |tested|
+      assert_equal :passed, tested.status, tested.output
+      assert_includes tested.output, "redefining module BreakFixture.Counter"
+    end
+  end
+
   # User, compiled in memory by the helper, has no beam of its own loaded:
   # the re-check reads the one mix built.
   def test_with_the_flag_a_caller_the_helper_replaced_warns_as_cold
@@ -125,7 +149,9 @@ class WarningsTest < Minitest::Test
 
   # AbsentCaller calls a module no file defines; the project's
   # no_warn_undefined keeps that call quiet in mix's compile, not in the
-  # test files mix test compiles, which its test calls too.
+  # test files mix test compiles, which its test calls too. Its
+  # ignore_module_conflict: false, mix's default, gives way to the server's
+  # own, which recompiles modules that exist.
   def test_with_the_flag_the_projects_other_elixirc_options_hold_as_cold
     brk = BreakCheck::Break.new(name: "absent caller grows", file: "lib/break_fixture/absent_caller.ex",
       from: "n + 1", to: "n + 2", tests: ["test/absent_caller_test.exs"])
@@ -182,7 +208,7 @@ class WarningsTest < Minitest::Test
   def absent_caller(root)
     ExunitHelper.settle(root)
     mix_exs = File.join(root, "mix.exs")
-    File.write(mix_exs, File.read(mix_exs).sub("deps: []", "deps: [],\n      elixirc_options: [no_warn_undefined: [BreakFixture.Absent]]"))
+    File.write(mix_exs, File.read(mix_exs).sub("deps: []", "deps: [],\n      elixirc_options: [no_warn_undefined: [BreakFixture.Absent], ignore_module_conflict: false]"))
     File.write(File.join(root, "lib/break_fixture/absent_caller.ex"), <<~EX)
       defmodule BreakFixture.AbsentCaller do
         def next(n) do
