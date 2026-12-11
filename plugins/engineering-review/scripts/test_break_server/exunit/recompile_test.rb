@@ -6,7 +6,9 @@ require_relative "test_helper"
 class RecompileTest < Minitest::Test
   include ExunitHelper
 
-  # Setup reads Platforms.platforms/0 into a module attribute.
+  # Setup reads Platforms.platforms/0 into a module attribute. Echo, which
+  # compiles too, reads Caller, which calls Echo back at runtime: a file
+  # never waits for itself.
   def test_a_module_read_at_compile_time_is_recompiled_after_it
     worker = server(compiled_copy)
 
@@ -42,7 +44,7 @@ class RecompileTest < Minitest::Test
     assert_equal :passed, after.status, after.output
   end
 
-  # Census sets its default from a %Counter{} at compile time, and
+  # Census sets its default from a %Counter{} at compile time, slowly, and
   # CensusView builds a %Census{}: CensusView compiles after Census.
   def test_a_struct_user_is_recompiled_after_the_struct_it_reads
     worker = server(compiled_copy)
@@ -55,14 +57,46 @@ class RecompileTest < Minitest::Test
     assert_equal :passed, after.status, after.output
   end
 
-  # a.ex reads B1 at compile time, and b.ex reads A1.
+  # SlowSetup reads Platforms at compile time, slowly; Relay calls SlowSetup
+  # at runtime; Snapshot calls Relay at compile time, so it waits for
+  # SlowSetup though it never names it.
+  def test_a_reader_compiles_after_what_its_calls_reach_at_runtime
+    worker = server(compiled_copy)
+    brk = fixture_break("platforms drop vercel for the snapshot", file: "more_breaks.json")
+
+    served = verdict(worker, brk, "exunit")
+    cold = cold(brk)
+
+    assert_equal :caught, cold.result, cold.reason
+    assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+    after = green(worker, ["test/snapshot_test.exs"])
+    assert_equal :passed, after.status, after.output
+  end
+
+  # motto.ex and motto_banner.ex both read motto.txt, and MottoBanner reads
+  # the slow Motto at compile time.
+  def test_changed_files_compile_after_the_changed_files_they_read
+    worker = server(compiled_copy)
+    brk = fixture_break("motto grows", file: "more_breaks.json")
+
+    served = verdict(worker, brk, "exunit")
+    cold = cold(brk)
+
+    assert_equal :caught, cold.result, cold.reason
+    assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+    after = green(worker, ["test/motto_test.exs"])
+    assert_equal :passed, after.status, after.output
+  end
+
+  # a.ex reads B1 at compile time, and b.ex reads A1; c.ex reads B1 but is
+  # in no cycle.
   def test_a_compile_cycle_answers_cold
     worker = server(compiled_copy)
 
     run = broken_run(worker, fixture_break("base value grows", file: "cold_breaks.json"))
 
     assert_equal :cold, run.status, run.output
-    assert_includes run.output, "compile cycle among lib/break_fixture/cycle/a.ex, lib/break_fixture/cycle/b.ex"
+    assert_includes run.output, "compile cycle among lib/break_fixture/cycle/a.ex, lib/break_fixture/cycle/b.ex\n"
     refute_includes run.output, "Running ExUnit"
     after = green(worker, ["test/cycle_test.exs"])
     assert_equal :passed, after.status, after.output
@@ -75,7 +109,7 @@ class RecompileTest < Minitest::Test
     run = worker.run(["test/cycle_test.exs"], changed: ["lib/break_fixture/cycle/a.ex"])
 
     assert_equal :cold, run.status, run.output
-    assert_includes run.output, "compile cycle among lib/break_fixture/cycle/a.ex, lib/break_fixture/cycle/b.ex"
+    assert_includes run.output, "compile cycle among lib/break_fixture/cycle/a.ex, lib/break_fixture/cycle/b.ex\n"
     refute_includes run.output, "Running ExUnit"
   end
 end

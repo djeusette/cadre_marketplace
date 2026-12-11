@@ -4,6 +4,6 @@ defmodule BreakFixture.CycleTest do
   alias BreakFixture.Cycle
 
   test "every cycle module takes the base value" do
-    assert [Cycle.A1.value(), Cycle.A2.value(), Cycle.B1.value()] == [1, 1, 1]
+    assert [Cycle.A1.value(), Cycle.A2.value(), Cycle.B1.value(), Cycle.C1.value()] == [1, 1, 1, 1]
   end
 end

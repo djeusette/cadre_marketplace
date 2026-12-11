@@ -61,5 +61,23 @@
     "tests": [
       "test/census_test.exs"
     ]
+  },
+  {
+    "name": "platforms drop vercel for the snapshot",
+    "file": "lib/break_fixture/platforms.ex",
+    "from": "[:fly, :vercel]",
+    "to": "[:fly]",
+    "tests": [
+      "test/snapshot_test.exs"
+    ]
+  },
+  {
+    "name": "motto grows",
+    "file": "lib/break_fixture/motto.txt",
+    "from": "Keep going",
+    "to": "Keep going on",
+    "tests": [
+      "test/motto_test.exs"
+    ]
   }
 ]

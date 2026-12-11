@@ -34,17 +34,25 @@ defmodule BreakServer.Manifest do
   @doc """
   Reads mix's compile manifest at `path`: each source file's modules, its
   compile, export and runtime references, and its external resources; for
-  each external resource, the source files that read it; and a graph from
-  each module to the modules of every source file whose references name
-  it. A shape this server doesn't know is an error naming the running
-  Elixir version.
+  each external resource, the source files that read it; a graph from each
+  module to the modules of every source file whose references name it
+  (`dependents`); and a graph from each module to the modules its source
+  file references at runtime (`calls`). A shape this server doesn't know is
+  an error naming the running Elixir version.
   """
   def load(path) do
     manifest = path |> File.read!() |> :erlang.binary_to_term()
 
     if known_shape?(manifest) do
       sources = Map.new(elem(manifest, 2), fn {file, record} -> {file, source(record)} end)
-      {:ok, %{sources: sources, externals: externals(sources), dependents: dependents(sources)}}
+
+      {:ok,
+       %{
+         sources: sources,
+         externals: externals(sources),
+         dependents: dependents(sources),
+         calls: calls(sources)
+       }}
     else
       {:error, "unknown compile manifest shape on Elixir #{System.version()}"}
     end
@@ -75,14 +83,30 @@ defmodule BreakServer.Manifest do
   end
 
   defp dependents(sources) do
+    graph(
+      for {_file, source} <- sources,
+          reference <- Enum.uniq(source.compile ++ source.export ++ source.runtime),
+          module <- source.modules,
+          do: {reference, module}
+    )
+  end
+
+  defp calls(sources) do
+    graph(
+      for {_file, source} <- sources,
+          module <- source.modules,
+          reference <- source.runtime,
+          do: {module, reference}
+    )
+  end
+
+  defp graph(edges) do
     graph = :digraph.new()
 
-    for {_file, source} <- sources,
-        reference <- Enum.uniq(source.compile ++ source.export ++ source.runtime),
-        module <- source.modules do
-      :digraph.add_vertex(graph, reference)
-      :digraph.add_vertex(graph, module)
-      :digraph.add_edge(graph, reference, module)
+    for {from, to} <- edges do
+      :digraph.add_vertex(graph, from)
+      :digraph.add_vertex(graph, to)
+      :digraph.add_edge(graph, from, to)
     end
 
     graph
@@ -96,17 +120,19 @@ defmodule BreakServer.Plan do
   `{:ok, batches}`: the source files a request's `changed` paths make mix
   compile, at least, each batch compiled after the one before. A manifest
   source is changed itself, an external resource changes the sources that
-  read it; the changed files come first. Then every file with a compile or
-  export reference to a stale module, each batch holding the files that
-  read no module of a file still waiting. A stale module is a changed
+  read it. With the changed files, every file with a compile or export
+  reference to a stale module compiles. A stale module is a changed
   file's, or one whose file references a stale one at compile time,
-  through its exports or at runtime.
+  through its exports or at runtime. Each batch holds the files whose
+  compile-time code reaches no module of another file still waiting: the
+  modules their compile and export references name, and what those call at
+  runtime, transitively.
 
   `{:cold, reason}`, as only a cold run can say what the change does, for a
   path that is no source and no external resource, a file to compile that
   defines one of `replaced` (the modules the server can't put back as they
-  were at its start), or a compile cycle: a changed file, or a round of
-  waiting files, each reading a module of a file still waiting.
+  were at its start), or a compile cycle, naming the files that wait on
+  each other.
   """
   def files(%{sources: sources, externals: externals} = manifest, changed, replaced) do
     touched = Map.new(changed, &{&1, sources_touched(&1, sources, externals)})
@@ -125,11 +151,10 @@ defmodule BreakServer.Plan do
   defp plan(changed, %{sources: sources} = manifest, replaced) do
     stale = stale_modules(changed, manifest)
     waiting = Enum.sort(for {file, source} <- sources, reads?(source, stale), do: file) -- changed
+    files = changed ++ waiting
 
-    with :ok <- none_replaced(changed ++ waiting, sources, replaced),
-         :ok <- changed_first(changed, waiting, sources),
-         {:ok, later} <- rounds(waiting, sources) do
-      {:ok, [changed | later]}
+    with :ok <- none_replaced(files, sources, replaced) do
+      rounds(files, Map.new(files, &{&1, reach(&1, manifest)}), sources)
     end
   end
 
@@ -143,7 +168,6 @@ defmodule BreakServer.Plan do
   end
 
   # Whether the source's compile or export references name one of `modules`.
-  # Mix leaves a file's own modules out of its references.
   defp reads?(%{compile: compile, export: export}, modules),
     do: Enum.any?(compile ++ export, &MapSet.member?(modules, &1))
 
@@ -154,35 +178,56 @@ defmodule BreakServer.Plan do
     end
   end
 
-  # Compiling a file before, or in the same batch as, a module it reads gives
-  # it the module as it was, already loaded, so the changed files, then each
-  # round, read no module of another file still waiting.
-  defp changed_first(changed, waiting, sources) do
-    waiting_modules = modules(waiting, sources)
+  # The modules a file's compile-time code can run: those its compile and
+  # export references name, and what they call at runtime, transitively,
+  # but the file's own.
+  defp reach(file, %{sources: sources, calls: calls}) do
+    %{compile: compile, export: export, modules: own} = sources[file]
 
-    if Enum.any?(changed, &reads?(sources[&1], waiting_modules)),
-      do: cycle(changed ++ waiting),
-      else: :ok
+    (compile ++ export)
+    |> :digraph_utils.reachable(calls)
+    |> MapSet.new()
+    |> MapSet.difference(MapSet.new(own))
   end
 
-  defp rounds([], _sources), do: {:ok, []}
+  # Compiling a file before, or in the same batch as, a module its
+  # compile-time code runs gives it that module as it was, already loaded,
+  # so each round takes the files that await no other file.
+  defp rounds([], _reach, _sources), do: {:ok, []}
 
-  defp rounds(waiting, sources) do
-    waiting_modules = modules(waiting, sources)
+  defp rounds(waiting, reach, sources) do
+    owners = owners(waiting, sources)
 
-    case Enum.split_with(waiting, &(not reads?(sources[&1], waiting_modules))) do
+    case Enum.split_with(waiting, &(awaited(&1, reach, owners) == [])) do
       {[], _waiting} ->
-        cycle(waiting)
+        cycle(waiting, reach, owners)
 
       {ready, still_waiting} ->
-        with {:ok, later} <- rounds(still_waiting, sources), do: {:ok, [ready | later]}
+        with {:ok, later} <- rounds(still_waiting, reach, sources), do: {:ok, [ready | later]}
     end
   end
 
-  defp modules(files, sources),
-    do: for(file <- files, module <- sources[file].modules, into: MapSet.new(), do: module)
+  defp owners(files, sources),
+    do: for(file <- files, module <- sources[file].modules, into: %{}, do: {module, file})
 
-  defp cycle(files), do: {:cold, "compile cycle among #{Enum.join(files, ", ")}"}
+  # The other waiting files whose modules `file`'s compile-time code can run.
+  defp awaited(file, reach, owners),
+    do: for({module, owner} <- owners, MapSet.member?(reach[file], module), uniq: true, do: owner)
+
+  # Names the files that await each other, not those that only await them.
+  defp cycle(waiting, reach, owners) do
+    graph = :digraph.new()
+
+    for file <- waiting, owner <- awaited(file, reach, owners) do
+      :digraph.add_vertex(graph, file)
+      :digraph.add_vertex(graph, owner)
+      :digraph.add_edge(graph, file, owner)
+    end
+
+    files = graph |> :digraph_utils.cyclic_strong_components() |> List.flatten() |> Enum.sort()
+    :digraph.delete(graph)
+    {:cold, "compile cycle among #{Enum.join(files, ", ")}"}
+  end
 end
 
 defmodule BreakServer.Restore do
