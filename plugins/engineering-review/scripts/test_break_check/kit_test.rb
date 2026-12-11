@@ -38,6 +38,14 @@ class KitTest < Minitest::Test
     end
   end
 
+  def test_the_protocol_requests_name_no_changed_file
+    with_repo(fixture(mode: "changed_unanswered", timeout: 3)) do |root|
+      code, out = kit("--root", root, "--profile", "fake")
+
+      assert_equal [0, CHECKS.map { "ok #{_1}" }], [code, out.lines(chomp: true)]
+    end
+  end
+
   # Its first spoof request, the warm-up, is the one it misses.
   def test_a_server_that_misses_its_own_id_once_fails_own_id
     with_repo(fixture(mode: "wrong_id_once", timeout: 3)) do |root|

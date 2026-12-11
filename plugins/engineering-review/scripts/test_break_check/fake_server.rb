@@ -11,13 +11,13 @@ $stderr.sync = true
 start = File.exist?(".server_mode") ? File.read(".server_mode").strip : "normal"
 # Another server of this tree still running, read before this one names
 # itself in .server_pid: a server holding a partition's database refuses.
-crowded = start == "exclusive" && FakeTests.server_state == "true"
+crowded = %w[exclusive exclusive_ignore_eof].include?(start) && FakeTests.server_state == "true"
 File.write(".server_starts", "start\n", mode: "a")
 File.write(".server_pid", Process.pid.to_s)
 
 case start
 when "never_ready" then sleep
-when "exclusive" then exit 3 if crowded
+when "exclusive", "exclusive_ignore_eof" then exit 3 if crowded
 when "refuse"
   puts "Another mix test run is using this partition"
   sleep
@@ -72,7 +72,7 @@ Thread.new do
   # as a deadlock.
   # A server may take a while to end once its stdin is closed.
   sleep 1 if start == "slow_stop"
-  start == "ignore_eof" ? sleep : exit!(0)
+  %w[ignore_eof exclusive_ignore_eof].include?(start) ? sleep : exit!(0)
 end
 
 puts(start == "ready_crlf" ? "@@break-check ready\r" : "@@break-check ready")
@@ -114,6 +114,8 @@ loop do
     start = "normal"
     next done(id, "cold")
   end
+  # Never answers a spoof request that names changed files.
+  next if start == "changed_unanswered" && changed.any? && tests.any? { _1.include?("spoof") }
   # Every request on a test file named cold_set is answered cold.
   next done(id, "cold") if tests.any? { _1.include?("cold_set") }
 

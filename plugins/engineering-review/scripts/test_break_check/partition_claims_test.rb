@@ -115,6 +115,22 @@ class PartitionClaimsTest < Minitest::Test
     end
   end
 
+  def test_a_machine_without_git_claims_under_breaks
+    with_repo do |root|
+      Dir.mktmpdir("nogit") do |empty|
+        path = ENV.fetch("PATH")
+        ENV["PATH"] = empty
+        begin
+          BreakCheck::PartitionClaims.claim(root, [1]) {}
+        ensure
+          ENV["PATH"] = path
+        end
+      end
+
+      assert File.exist?(File.join(root, ".breaks", "partitions", "1.lock"))
+    end
+  end
+
   private
 
   # A child process that holds the flock on `lock` until the block ends.

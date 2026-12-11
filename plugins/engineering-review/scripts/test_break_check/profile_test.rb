@@ -295,6 +295,10 @@ class ProfileTest < Minitest::Test
     assert_equal "profile p: server.port is not a known key", refusal(MINITEST.merge("server" => SERVER.merge("port" => 1)))
   end
 
+  def test_the_first_of_two_unknown_server_keys_is_named
+    assert_equal "profile p: server.port is not a known key", refusal(MINITEST.merge("server" => SERVER.merge("port" => 1, "retries" => 2)))
+  end
+
   def test_a_server_that_is_not_an_object_refuses
     assert_equal "profile p: server must be an object", refusal(MINITEST.merge("server" => []))
   end

@@ -25,4 +25,23 @@ class KitStopTest < Minitest::Test
       refute File.exist?(".breaks/child"), "a process is still tracked"
     end
   end
+
+  # A server that ignores EOF and can't run beside another: the kit stops
+  # the protocol check's server before the next one starts.
+  def test_a_server_that_ignores_eof_is_stopped_before_the_next_starts
+    files = {"lib/a.ex" => "mode=pass\n", "test/a_test.exs" => "test", "test/spoof_test.exs" => "test",
+             "test/slow_test.exs" => "test", ".server_mode" => "exclusive_ignore_eof",
+             "kit.json" => JSON.generate({"breaks" => "breaks.json", "spoof_test" => "test/spoof_test.exs", "slow_test" => "test/slow_test.exs"}),
+             "breaks.json" => JSON.generate([mode_break("fail").to_h]),
+             ".break-check.json" => RepoHelper.settings({"fake" => FakeProfile.fields(server: true, timeout: 8)})}
+    with_repo(files) do |root|
+      out = StringIO.new
+      code = BreakServerKit.run(["--root", root, "--profile", "fake"], out:)
+      lines = out.string.lines(chomp: true)
+
+      assert_equal 1, code
+      assert_equal ["ok cold verdicts", "ok ready once", "ok own id", "ok same verdicts, file order", "ok same verdicts, reverse order", "ok back to start"], lines.first(6)
+      assert_match(/\AFAIL stops on EOF: /, lines.last)
+    end
+  end
 end
