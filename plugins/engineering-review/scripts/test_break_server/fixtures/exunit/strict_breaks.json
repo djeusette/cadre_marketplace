@@ -35,5 +35,14 @@
     "tests": [
       "test/tower_test.exs"
     ]
+  },
+  {
+    "name": "area grows",
+    "file": "lib/break_fixture/shape.ex",
+    "from": "a * b",
+    "to": "a * b + 1",
+    "tests": [
+      "test/shape_test.exs"
+    ]
   }
 ]

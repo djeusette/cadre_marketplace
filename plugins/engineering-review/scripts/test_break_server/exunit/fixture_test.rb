@@ -32,7 +32,8 @@ class FixtureTest < Minitest::Test
     }],
     "strict_breaks.json" => ["exunit_strict", {
       "double drops m" => [:doesnt_compile, []],
-      "add renamed" => [:doesnt_compile, []]
+      "add renamed" => [:doesnt_compile, []],
+      "area grows" => [:caught, ["test area multiplies the sides (BreakFixture.ShapeTest)"]]
     }],
     "extra_breaks.json" => ["exunit", {
       "extra module" => [:caught, ["test no extra module (BreakFixture.ExtraTest)"]],

@@ -150,7 +150,7 @@ The ExUnit server's tests are in `scripts/test_break_server/exunit/`, apart from
 - `restore_test.rb`: back to start after each break, an application's env a request set put back, the modules a break or a failed compile defined gone, a beam that won't load or was built from other code a death;
 - `replaced_test.rb`: a file a test requires required again, a module a test loads from other code and one mix didn't build put back from their beams, a change reaching a module the test helper replaced answered `cold`, and a change to a helper module with no beam a death;
 - `recompile_test.rb`: what it recompiles and in which order, a compile cycle answered `cold`;
-- `warnings_test.rb`: `--warnings-as-errors`, and the project's `elixirc_options`, as cold;
+- `warnings_test.rb`: `--warnings-as-errors`, and the project's `elixirc_options`, as cold, a derived protocol implementation compiled again included;
 - `stored_warnings_test.rb`: the warnings mix stored printed as cold prints them;
 - `kit_test.rb`: the protocol kit;
 - `end_to_end_test.rb`, `end_to_end_more_test.rb`, `end_to_end_more_rest_test.rb` and `end_to_end_cold_test.rb`: the fixture's breaks files through the real command line, served and `--cold`, giving the same verdicts and proofs.

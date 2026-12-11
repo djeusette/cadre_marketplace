@@ -361,9 +361,11 @@ defmodule BreakServer do
   end
 
   # Loads the test helper as `mix test` does, with no at-exit run, and
-  # records what each request goes back to.
+  # records what each request goes back to. A request recompiles modules
+  # that exist, and implementations of protocols consolidated at start,
+  # which mix, compiling before it consolidates, never warns about.
   defp start(manifest, warnings_as_errors) do
-    Code.compiler_options(ignore_module_conflict: true)
+    Code.compiler_options(ignore_module_conflict: true, ignore_already_consolidated: true)
     Application.ensure_loaded(:ex_unit)
     Application.put_env(:ex_unit, :autorun, false)
     Code.require_file("test/test_helper.exs")

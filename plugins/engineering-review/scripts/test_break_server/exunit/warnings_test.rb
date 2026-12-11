@@ -69,6 +69,20 @@ class WarningsTest < Minitest::Test
     assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
   end
 
+  # Shape derives Inspect. Mix compiles it before consolidating protocols,
+  # so cold never warns that Inspect is already consolidated.
+  def test_with_the_flag_a_derived_protocol_compiles_as_cold
+    worker = server(compiled_copy, profile: "exunit_strict")
+    brk = fixture_break("area grows", file: "strict_breaks.json")
+
+    served, run = classified(worker, brk, "exunit_strict")
+    cold = cold(brk, profile: "exunit_strict")
+
+    assert_equal :caught, served.result, run.output
+    refute_includes run.output, "has already been consolidated"
+    assert_equal [cold.result, cold.tests_failed], [served.result, served.tests_failed]
+  end
+
   # User, compiled in memory by the helper, has no beam of its own loaded:
   # the re-check reads the one mix built.
   def test_with_the_flag_a_caller_the_helper_replaced_warns_as_cold
