@@ -2157,10 +2157,10 @@ class BreakCheckTest(unittest.TestCase):
         for text in ('"{scripts}/break_server/exunit.exs"', '"MIX_ENV": "test"', "`mix do cadre.claim_test_database + ash.setup + run",
                      "`--warnings-as-errors`", "`compile: \"compile --warnings-as-errors\"`", "`elixirc_options`",
                      "`Compilation failed due to warnings while using the --warnings-as-errors option`", "Elixir 1.20", "naming the Elixir version",
-                     "stack trace", "`_build`", "never writes it", "compile cycle", "`Mimic.copy`", "a beam that won't load", "an md5 unlike the start's",
-                     "`Running ExUnit with seed`", "ETS", "reads the manifest once at start"):
+                     "an uncaught exception and a stack trace", "`_build`", "its requests never write it", "make the profile's `compile_error` match that line", "`exunit_strict`", "Anything else after the script, as an argument, exits before ready", "compile cycle", "`Mimic.copy`", "a beam that won't load", "an md5 unlike the start's",
+                     "`Running ExUnit with seed`", "ETS", "reads the manifest once at start", "every file with a compile or export reference to a stale module", "the runtime dependents mix checks again"):
             self.assertIn(text, server)
-        for text in ("`scripts/break_server/exunit.exs`", "`scripts/test_break_server/exunit/`", "`scripts/test_break_server/fixtures/exunit/`"):
+        for text in ("`scripts/break_server/exunit.exs`", "`scripts/test_break_server/exunit/`", "`scripts/test_break_server/fixtures/exunit/`", "Once the runner's tests are green"):
             self.assertIn(text, contract)
         for test in ("fixture", "harness", "start", "request", "restore", "replaced", "recompile", "warnings", "stored_warnings", "kit",
                      "end_to_end", "end_to_end_more", "end_to_end_more_rest", "end_to_end_cold"):

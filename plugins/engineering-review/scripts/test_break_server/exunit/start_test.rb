@@ -159,6 +159,23 @@ class StartTest < Minitest::Test
     assert_equal :passed, run.status, run.output
   end
 
+  # mix run hands the flag to its compile, which fails on a warning it
+  # stored, as a strict cold compile does.
+  def test_with_the_flag_a_stored_warning_stops_it_before_ready
+    fresh_copy do |root|
+      File.write(File.join(root, "lib/break_fixture/noisy.ex"), "defmodule BreakFixture.Noisy do\n  def value do\n    unused = 1\n  end\nend\n")
+      output, status = run_capped(%w[mix compile], chdir: root, env: MIX_TEST, timeout: 120)
+      assert_predicate status, :success?, output
+      assert_includes output, 'variable "unused" is unused'
+
+      output, status = run_capped(["mix", "run", SERVER, "--warnings-as-errors"], chdir: root, env: MIX_TEST)
+
+      assert_equal 1, status.exitstatus, output
+      assert_includes output, "Compilation failed due to warnings while using the --warnings-as-errors option"
+      refute_includes output, READY
+    end
+  end
+
   def test_an_unknown_argument_stops_it_before_ready
     output, status = run_capped(["mix", "run", SERVER, "--nope"], chdir: compiled_copy, env: MIX_TEST)
 

@@ -103,9 +103,10 @@ Done when the kit exits 0 on a copy of the fixture. It exits 1 when a check fail
 
 - `MIX_TEST_PARTITION: {partition}` stays in the profile's `env`, which the server runs under too.
 - The repository's `mix test` alias doesn't run. A step the tests need first goes into the command, before `run`, as cadre's `mix do cadre.claim_test_database + ash.setup + run {scripts}/break_server/exunit.exs`. A step left out turns the server's baselines red, which sends every break cold.
-- Add `--warnings-as-errors` after the script when the repository's cold compile is strict, as a `compile: "compile --warnings-as-errors"` alias in `mix.exs` makes it. `mix run` hands the flag to its own compile too, so a warning mix stored fails the start and the run goes cold, as a strict cold compile fails. `warnings_as_errors: true` in the project's `elixirc_options` counts as the flag on its own. A request whose compile warns then prints `Compilation failed due to warnings while using the --warnings-as-errors option` and answers `1`: the profile's `compile_error` matches that line too.
-- `_build` must hold this tree's own build: the server puts each module back from its beam there, and never writes it.
-- It reads mix's compile manifest itself, in the shape Elixir 1.20 writes. On a shape it doesn't know it exits before ready, naming the Elixir version, so the run goes cold. On a missing or unreadable manifest it exits before ready too, through Mix's own error and a stack trace.
+- Add `--warnings-as-errors` after the script when the repository's cold compile is strict, as a `compile: "compile --warnings-as-errors"` alias in `mix.exs` makes it. `mix run` hands the flag to its own compile too, so a warning mix stored fails the start and the run goes cold, as a strict cold compile fails. `warnings_as_errors: true` in the project's `elixirc_options` counts as the flag on its own. A request whose compile warns then prints `Compilation failed due to warnings while using the --warnings-as-errors option` and answers `1`: make the profile's `compile_error` match that line, as the fixture's `exunit_strict` profile does, or every break that only warns reads `inconclusive`.
+- Anything else after the script, as an argument, exits before ready, naming it, so the run goes cold.
+- `_build` must hold this tree's own build: the server puts each module back from its beam there, and its requests never write it.
+- It reads mix's compile manifest itself, in the shape Elixir 1.20 writes. On a shape it doesn't know it exits before ready, naming the Elixir version, so the run goes cold. On a missing or unreadable manifest it exits before ready too, with an uncaught exception and a stack trace.
 
 A request answers `cold`, printing why, for:
 
@@ -113,7 +114,7 @@ A request answers `cold`, printing why, for:
 - a compile cycle among the files it must compile in order, naming them;
 - a file to compile that defines a module the test helper replaced at start, compiled in memory or loaded from other code than its beam (as `Mimic.copy` in `test_helper.exs` does), naming the module.
 
-It recompiles at least what mix would, the stale closure through compile, export and runtime references, ordered so a file compiles after any file its compile-time code reaches through runtime calls. The dependents mix checks again without recompiling them, it checks again the same way, so their warnings print as cold's.
+It recompiles at least what mix would: the changed files, and every file with a compile or export reference to a stale module, a module going stale when its file references a changed or stale one through any compile, export or runtime reference. A file compiles after any file its compile-time code reaches through runtime calls. It checks again, without recompiling, the runtime dependents mix checks again, so their warnings print as cold's.
 
 It exits, a death the runner reruns cold, when it can't put a module back: a beam that won't load, an md5 unlike the start's, a module the test helper compiled in memory that changed or is gone.
 

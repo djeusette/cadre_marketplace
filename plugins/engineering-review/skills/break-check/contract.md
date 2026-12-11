@@ -155,7 +155,7 @@ The ExUnit server's tests are in `scripts/test_break_server/exunit/`, apart from
 - `kit_test.rb`: the protocol kit;
 - `end_to_end_test.rb`, `end_to_end_more_test.rb`, `end_to_end_more_rest_test.rb` and `end_to_end_cold_test.rb`: the fixture's breaks files through the real command line, served and `--cold`, giving the same verdicts and proofs.
 
-Once its tests are green, break-check the runner's own code with the runner of the same checkout, as the cadre marketplace's `AGENTS.md` says.
+Once the runner's tests are green, break-check its own code with the runner of the same checkout, as the cadre marketplace's `AGENTS.md` says.
 
 ## Reference implementation
 
