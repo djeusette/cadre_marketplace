@@ -51,7 +51,7 @@ class ManifestTest < Minitest::Test
   # No place in the list is pinned: the marketplace lists other plugins too.
   def test_marketplace_lists_cadre_at_the_plugin_version
     assert_equal "./plugins/cadre", entry["source"]
-    assert_equal "0.40.0", manifest["version"]
+    assert_equal "0.41.0", manifest["version"]
     assert_equal manifest["version"], entry["version"]
   end
 
@@ -136,6 +136,10 @@ class SkillTest < Minitest::Test
 
   # SKILL.md: what every branch needs, and the router.
 
+  def test_the_description_names_renaming
+    assert_includes description, "rename its app"
+  end
+
   def test_frontmatter_has_only_name_and_description
     assert_match(/^name: cadre$/, frontmatter)
     assert_equal %w[description name], frontmatter.lines.map { |line| line[/\A(\w+):/, 1] }.compact.sort
@@ -161,8 +165,8 @@ class SkillTest < Minitest::Test
       "release.md" => "release or tag a mobile build",
       "skills.md" => "write a repo's Skills table",
       "SKILL.md" => "sign in to Cadre" }.each { |branch, text| assert_includes description, text, branch }
-    assert_includes description, "what's next on a Cadre project"
-    assert_includes description, "draw a project's design canvas"
+    assert_includes description, "what can deploy or what's next on a Cadre project"
+    assert_includes description, "draw its design canvas"
   end
 
   def test_the_opening_says_what_cadre_is_and_nothing_a_branch_says
@@ -179,7 +183,7 @@ class SkillTest < Minitest::Test
 
   def test_the_router_names_every_branch_a_file_handles
     ["drop (archive) or bring back a project"].each { |text| assert_includes router_line("project.md"), text }
-    ["remove an app", "record a host other than Fly or Vercel"].each { |text| assert_includes router_line("connect.md"), text }
+    ["remove an app", "rename an app", "record a host other than Fly or Vercel"].each { |text| assert_includes router_line("connect.md"), text }
   end
 
   def test_the_router_names_every_file_and_every_file_it_names_exists
@@ -203,7 +207,7 @@ class SkillTest < Minitest::Test
     { project => ["## Create a project", "## Write a milestone's spec", "## Link a milestone to its design",
                   "## Update a milestone's spec", "## Change a project", "## Limits"],
       milestone => ["## Start a milestone", "## Track a milestone's implementation", "## Link a pull request by hand"],
-      connect => ["## A Fly app", "## A Vercel app", "## A mobile app", "## Any other host", "## Remove an app"],
+      connect => ["## A Fly app", "## A Vercel app", "## A mobile app", "## Any other host", "## Remove an app", "## Rename an app"],
       deploy => ["# Deploy a repo", "## What can deploy, and what's next", "## Tick a Before deploying item", "## Open Deploy in the right folder"],
       release => ["# Release a mobile build", "## A build's tag", "## Release a build", "## Tag a build cadre shows untagged"] }.each do |text, headings|
       headings.each { |heading| assert_match(/^#{Regexp.escape(heading)}$/, text) }
@@ -214,7 +218,7 @@ class SkillTest < Minitest::Test
 
   def test_it_installs_a_missing_cli_and_upgrades_an_old_one
     assert_includes install_section, INSTALL
-    ["When the command is missing,", "below `0.28.0`", "run `cadre upgrade`"].each { |text| assert_includes install_section, text }
+    ["When the command is missing,", "below `0.29.0`", "run `cadre upgrade`"].each { |text| assert_includes install_section, text }
     ["0.1.0", "below `0.23.0`", "below `0.21.0`", "below `0.19.0`", "below `0.18.0`", "below `0.17.0`", "below `0.16.0`", "below `0.15.0`", "below `0.14.0`", "below `0.13.0`", "below `0.12.0`", "below `0.11.0`", "below `0.2.0`", "below `0.3.0`", "below `0.4.0`", "below `0.5.0`", "below `0.6.0`", "below `0.7.0`", "below `0.8.0`"].each { |text| refute_includes everything, text }
   end
 
@@ -599,7 +603,7 @@ class SkillTest < Minitest::Test
 
   def test_one_pull_request_covers_the_whole_repo_unless_the_work_splits_by_app
     ["When those steps name this repo's apps and the work splits by app, the pull request is for one app",
-     "Otherwise one pull request covers every step of this repo, and its `Cadre:` line names no app."].each { |text| assert_includes start_section, text }
+     "Otherwise one pull request covers every step of this repo, and its `Cadre:` line names no app"].each { |text| assert_includes start_section, text }
     refute_includes start_section, "When they name this repo's apps"
   end
 
@@ -677,6 +681,16 @@ class SkillTest < Minitest::Test
     assert_includes link_section, "with `--app <app>` for one app"
     assert_includes milestone_refusals, "app: must be lowercase letters, digits, - or _"
     refute_includes milestone, "as `cadre repo show` lists it"
+    ["Its app is one of the repo's connected apps, its `name` from `cadre repo show <repo> --json`'s `targets`",
+     "gets it connected under the step's name before the PR names it: pass `--name <app>` with the step's app",
+     "unless its Fly app has that name already",
+     "When the app is already connected under another name, rename it to the step's name, as \"Rename an app\" says, once the person confirms.",
+     "When it can't be connected yet, tell the person and ask whether to wait, or to open the pull request with a `Cadre:` line that names no app",
+     "When a step of this repo names an app not connected yet, tell the person the PR counts on every step of this repo and shows as deployed only once every app its steps name is connected."].each { |text| assert_includes start_section, text }
+    assert_includes link_section, "`cadre pr link` refuses a name none of the repo's apps answers to, and lists them"
+    assert_includes milestone_refusals, "check with the person which of the apps it lists the pull request is for, or connect the app first, as [connect.md](connect.md) says."
+    assert_includes link_section, "takes a connected app's name from `cadre repo show <repo> --json`"
+    ["`app: <repo> has no app <app>. Its apps: …`", "`app: <repo> has no app connected yet: …`"].each { |text| assert_includes milestone_refusals, text }
     refute_includes milestone, "app: needs a milestone"
   end
 
@@ -934,6 +948,23 @@ class SkillTest < Minitest::Test
      "Ask the person only for names and IDs.", TOKEN_GUARDRAIL].each { |text| assert_includes tokens_and_keys, text }
     refute_includes connect, "print it, echo it"
     refute_includes connect, "These two ways are the only ones"
+  end
+
+  def test_it_renames_an_app
+    assert_includes connect, %q{- To rename an app, follow "Rename an app".}
+    rename = section(connect, "## Rename an app")
+    ["cadre repo rename <repo> <app> <new-name> --json", "once the person confirms", "still find", "`former_names`",
+     "`<app>` may be its name, a former name, or its Fly app or Vercel project", "It renames nothing on Fly or Vercel"].each { |text| assert_includes rename, text }
+    assert_includes connect_refusals, "a set with `--name`, or a rename, to a name another app of the repo already answers to. Pick another name with the person."
+    assert_includes connect_refusals, "Drop one, as \"Change a project\" in [project.md](project.md) does, once the person agrees, then rename."
+    assert_includes connect_refusals, "an app on a host cadre can't read keeps its platform's name."
+    assert_includes connect_refusals, "read the repo's apps and check the name with the person."
+    assert_includes section(connect, "## A Fly app"), "and with `--name <app>` when a milestone step names the app other than its Fly app"
+    ["a new Vercel app needs `--name <app>`", "`name: <name> is already an app of <repo>: pick another name.`", "`name: <name> was <other>'s name: pick another name.`",
+     "`name: <name> is the <Platform> app of <other>: pick another name.`",
+     "`name: <slug>/<n> would name <name> twice: drop one of its steps first.`",
+     "`name: <app> is named after its platform and can't be renamed.`",
+     "`<repo> has no app <app>. Run cadre repo show <repo>.`"].each { |text| assert_includes connect_refusals, text }
   end
 
   def test_it_removes_an_app_by_name
@@ -1244,8 +1275,9 @@ class PrDescriptionTest < Minitest::Test
     cadre_line = part(7)
     ["a line of its own that reads exactly `Cadre: <slug>/<n>`", "or `Cadre: <slug>/<n> <app>` for a pull request for one app",
      "Cadre reads this line and links the pull request to that milestone", "a PR without it shows as not linked",
-     "The app is its name in Cadre, as `cadre repo show` lists it (a target's `name`): lowercase letters, digits, `-` or `_`.",
-     "A line whose app isn't such a name links nothing.",
+     "The app is a connected app of the repo, by its name in Cadre, as `cadre repo show` lists it (a target's `name`): lowercase letters, digits, `-` or `_`.",
+     "An app has to be connected before a PR names it", "its name from `cadre repo show <repo> --json`", "never from the repo's name", "Cadre also places a PR by an app's former name or its Fly app or Vercel project",
+     "a name Cadre can't place links the PR to the milestone with no app",
      "A spec that names only its project `<slug>` maps its increment to a milestone as \"Track a milestone's implementation\" in the `cadre:cadre` skill says.",
      "A PR that Cadre does not track has no such line."].each { |text| assert_includes cadre_line, text }
     ["Follow the `cadre:cadre` skill", "milestone `<slug>/<i>`"].each { |text| refute_includes cadre_line, text }

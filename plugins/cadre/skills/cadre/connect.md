@@ -8,13 +8,14 @@ Then, by what was asked:
 
 - To connect an app, follow the one section for where it runs: "A Fly app", "A Vercel app", "A mobile app" or "Any other host". When the repo already has that app, "Set an app again" applies too.
 - To take an app off, whatever its platform, follow "Remove an app".
+- To rename an app, follow "Rename an app".
 - To connect or disconnect a Fly org, a Vercel team or a store's key, follow the section of that name under its platform.
 
 ## A Fly app
 
 1. Each app has its own config file and status URL, so ask the person for both for each app, the status URL as "Status URLs" says. A config file other than `fly.production.toml` or `fly.toml` is passed as `--fly-config <file>`.
 2. When the repo already has an app and the person names another Fly app, ask whether that is a further app or a move: `--fly-app` alone adds a further app, and a move passes `--name <existing>`, the name of the app that moves, with its new `--fly-app`.
-3. Run `cadre repo set <repo> --fly-app <app> --json`, with `--fly-config <file>` and `--status-url <url>` when the app has them.
+3. Run `cadre repo set <repo> --fly-app <app> --json`, with `--fly-config <file>` and `--status-url <url>` when the app has them, and with `--name <app>` when a milestone step names the app other than its Fly app.
 4. After a set without `--name`, read `cadre repo show <repo> --json` again: when the repo now has two or more Fly apps, name them to the person, so an app added by mistake can be unset and the move made with `--name <existing>`.
 5. Report the target the JSON body holds.
 
@@ -80,6 +81,10 @@ For any host other than Fly or Vercel, `cadre repo set <repo> --platform <name> 
 
 `cadre repo unset <repo> --name <app> --json` removes any app, whatever its platform, once the person confirms. The app's recorded deploys go with it.
 
+## Rename an app
+
+`cadre repo rename <repo> <app> <new-name> --json` renames an app in Cadre, once the person confirms. It keeps the app's deploys, PRs and steps, and the old name becomes a former name: `Cadre:` lines, `cadre pr link --app` and `cadre deploy --app` that use it still find the app. `<app>` may be its name, a former name, or its Fly app or Vercel project. It renames nothing on Fly or Vercel. Report the `name` and `former_names` of the JSON body.
+
 ## Set an app again
 
 Setting an app again (the same name) replaces its settings, so every one of them is passed again:
@@ -134,10 +139,14 @@ Nothing is connected, or the wrong thing:
 
 An app's name:
 
-- `name: is required`: a Vercel app needs `--name <app>`. Ask the person for a short name for it.
+- `name: is required`: a new Vercel app needs `--name <app>`. Ask the person for a short name for it.
 - `name: isn't used on this platform`: a host cadre can't read takes no `--name`. Set it with `--platform <name>` alone.
 - `name: must be lowercase letters, digits, - or _`: a name takes lowercase letters, digits, `-` or `_`, starts with a letter or digit, and runs to 63 characters. Pick one that fits with the person.
 - `settings: <app> is already the <Platform> app of <other>, an app of <repo>. Set <other> instead, or unset it first.`: another app of the repo already points at that Fly app or Vercel project, and `cadre deploy --all` would deploy it twice. When the person meant to change `<other>`, set it with `--name <other>`; otherwise check the app with them.
+- `name: <name> is already an app of <repo>: pick another name.`, `name: <name> was <other>'s name: pick another name.` and `name: <name> is the <Platform> app of <other>: pick another name.`: a set with `--name`, or a rename, to a name another app of the repo already answers to. Pick another name with the person.
+- `name: <slug>/<n> would name <name> twice: drop one of its steps first.`: that milestone has a step for each of the two names. Drop one, as "Change a project" in [project.md](project.md) does, once the person agrees, then rename.
+- `name: <app> is named after its platform and can't be renamed.`: an app on a host cadre can't read keeps its platform's name.
+- `<repo> has no app <app>. Run cadre repo show <repo>.`: read the repo's apps and check the name with the person.
 
 Removing:
 
