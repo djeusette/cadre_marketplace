@@ -1,0 +1,38 @@
+[
+  {
+    "name": "add adds one",
+    "file": "lib/break_fixture/calc.ex",
+    "from": "a + b",
+    "to": "a + b + 1",
+    "tests": [
+      "test/calc_test.exs"
+    ]
+  },
+  {
+    "name": "zero is positive",
+    "file": "lib/break_fixture/calc.ex",
+    "from": "n > 0",
+    "to": "n >= 0",
+    "tests": [
+      "test/calc_test.exs"
+    ]
+  },
+  {
+    "name": "add loses its parenthesis",
+    "file": "lib/break_fixture/calc.ex",
+    "from": "def add(a, b)",
+    "to": "def add(a, b",
+    "tests": [
+      "test/calc_test.exs"
+    ]
+  },
+  {
+    "name": "platforms drop vercel",
+    "file": "lib/break_fixture/platforms.ex",
+    "from": "[:fly, :vercel]",
+    "to": "[:fly]",
+    "tests": [
+      "test/setup_test.exs"
+    ]
+  }
+]

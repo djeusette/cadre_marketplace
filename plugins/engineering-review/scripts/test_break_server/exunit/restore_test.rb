@@ -1,0 +1,145 @@
+require_relative "test_helper"
+
+# After each request the server is back to its start: every module the
+# request compiled is loaded again from its beam, or gone when it has none,
+# and a beam that doesn't give the start's code back is a death.
+class RestoreTest < Minitest::Test
+  include ExunitHelper
+
+  MIX_TEST = {"MIX_ENV" => "test"}.freeze
+  EBIN = "_build/test/lib/break_fixture/ebin".freeze
+  CALC_BEAM = "#{EBIN}/Elixir.BreakFixture.Calc.beam".freeze
+
+  def test_after_a_caught_break_a_green_request_passes
+    worker = server(compiled_copy)
+
+    outcome = verdict(worker, fixture_break("add adds one", file: "breaks.json"), "exunit")
+
+    assert_equal :caught, outcome.result, outcome.reason
+    after = green(worker, ["test/calc_test.exs"])
+    assert_equal :passed, after.status, after.output
+  end
+
+  def test_a_module_a_break_adds_is_gone_after_its_request
+    worker = server(compiled_copy)
+
+    outcome = verdict(worker, fixture_break("extra module", file: "extra_breaks.json"), "exunit")
+
+    assert_equal :caught, outcome.result, outcome.reason
+    after = green(worker, ["test/extra_test.exs"])
+    assert_equal :passed, after.status, after.output
+  end
+
+  # flag_test.exs's second test sets :fast and leaves it set. Cold, its
+  # first test runs before it, under seed 0, so never takes the :fast branch.
+  def test_an_application_setting_a_request_left_is_gone_after_it
+    worker = server(compiled_copy)
+    brk = fixture_break("fast branch", file: "extra_breaks.json")
+    baseline = green(worker, brk.tests)
+
+    outcome = verdict(worker, brk, "exunit")
+
+    assert_equal :passed, baseline.status, baseline.output
+    assert_equal :not_caught, outcome.result, outcome.reason
+  end
+
+  # The compile fails after defining the module, so only memory knows it.
+  def test_a_module_a_failed_compile_defined_is_gone
+    worker = server(compiled_copy)
+    brk = extra_module("defmodule BreakFixture.Extra, do: def(x, do: 1)\n\nBreakFixture.Nope.call()\n\n")
+
+    outcome = verdict(worker, brk, "exunit")
+
+    assert_equal :doesnt_compile, outcome.result, outcome.reason
+    after = green(worker, ["test/extra_test.exs"])
+    assert_equal :passed, after.status, after.output
+  end
+
+  # Its source names another file, and its compile fails after it.
+  def test_a_module_a_failed_compile_created_under_another_file_is_gone
+    worker = server(compiled_copy)
+    create = %(Module.create(BreakFixture.Extra, quote(do: def(x, do: 1)), file: "nowhere.ex", line: 1))
+    brk = extra_module("#{create}\n\nBreakFixture.Nope.call()\n\n")
+
+    outcome = verdict(worker, brk, "exunit")
+
+    assert_equal :doesnt_compile, outcome.result, outcome.reason
+    after = green(worker, ["test/extra_test.exs"])
+    assert_equal :passed, after.status, after.output
+  end
+
+  # A module mix built whose source names another file, redefined by a
+  # compile that then fails: nothing but memory says the request changed it.
+  def test_a_module_built_under_another_file_is_put_back
+    fresh_copy do |root|
+      made = "lib/break_fixture/made.ex"
+      create = %(Module.create(BreakFixture.Made, quote(do: def(value, do: 1)), file: "elsewhere.ex", line: 1))
+      compile(root) do
+        File.write(File.join(root, made), "#{create}\n")
+        File.write(File.join(root, "test/made_test.exs"), <<~EXS)
+          defmodule BreakFixture.MadeTest do
+            use ExUnit.Case, async: true
+
+            test "value is one", do: assert(BreakFixture.Made.value() == 1)
+          end
+        EXS
+      end
+      worker = server(root)
+      brk = BreakCheck::Break.new(name: "made grows and fails", file: made, from: create,
+        to: "#{create.sub("do: 1", "do: 10")}\n\nBreakFixture.Nope.call()", tests: ["test/made_test.exs"])
+
+      outcome = verdict(worker, brk, "exunit")
+
+      assert_equal :doesnt_compile, outcome.result, outcome.reason
+      after = green(worker, ["test/made_test.exs"])
+      assert_equal :passed, after.status, after.output
+    end
+  end
+
+  def test_a_beam_built_from_other_code_is_a_death
+    fresh_copy do |root|
+      calc = File.join(root, "lib/break_fixture/calc.ex")
+      source = File.read(calc)
+      compile(root) { File.write(calc, source.sub("a + b", "a + b + 2")) }
+      other_beam = File.binread(File.join(root, CALC_BEAM))
+      compile(root) { File.write(calc, source) }
+      worker = server(root)
+      File.binwrite(File.join(root, CALC_BEAM), other_beam)
+
+      run = broken_run(worker, fixture_break("add adds one", file: "breaks.json"))
+
+      assert_equal :died, run.status, run.output
+      assert_includes run.output, "cannot put BreakFixture.Calc back: its md5 differs from the start"
+    end
+  end
+
+  def test_a_beam_that_wont_load_is_a_death
+    fresh_copy do |root|
+      worker = server(root)
+      FileUtils.cp(File.join(root, EBIN, "Elixir.BreakFixture.Counter.beam"), File.join(root, CALC_BEAM))
+
+      run = broken_run(worker, fixture_break("add adds one", file: "breaks.json"))
+
+      assert_equal :died, run.status, run.output
+      assert_includes run.output, "cannot put BreakFixture.Calc back: "
+    end
+  end
+
+  private
+
+  # The `extra module` break with `prefix` put before calc.ex's module.
+  def extra_module(prefix)
+    brk = fixture_break("extra module", file: "extra_breaks.json")
+    brk.with(to: prefix + brk.from)
+  end
+
+  # Compiles the copy after the block's edit, in a later second than its
+  # last compile, so mix sees the edit.
+  def compile(root)
+    ExunitHelper.settle(root)
+    yield
+    output, status = run_capped(%w[mix compile], chdir: root, env: MIX_TEST, timeout: 120)
+    ExunitHelper.touched(root)
+    assert_predicate status, :success?, output
+  end
+end

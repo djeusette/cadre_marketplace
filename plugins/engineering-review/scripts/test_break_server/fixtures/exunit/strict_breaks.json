@@ -1,0 +1,48 @@
+[
+  {
+    "name": "double drops m",
+    "file": "lib/break_fixture/calc.ex",
+    "from": "    m\n  end",
+    "to": "    n * 2\n  end",
+    "tests": [
+      "test/calc_test.exs"
+    ]
+  },
+  {
+    "name": "add renamed",
+    "file": "lib/break_fixture/calc.ex",
+    "from": "def add(a, b)",
+    "to": "def plus(a, b)",
+    "tests": [
+      "test/calc_test.exs",
+      "test/user_test.exs"
+    ]
+  },
+  {
+    "name": "light renamed",
+    "file": "lib/break_fixture/beacon.ex",
+    "from": "Lamp.light())\nend\n\ndefmodule BreakFixture.Lamp do\n  def light,",
+    "to": "Lamp.glow())\nend\n\ndefmodule BreakFixture.Lamp do\n  def glow,",
+    "tests": [
+      "test/tower_test.exs"
+    ]
+  },
+  {
+    "name": "light warns",
+    "file": "lib/break_fixture/beacon.ex",
+    "from": "def light, do: :on",
+    "to": "def light, do: unused = :on",
+    "tests": [
+      "test/tower_test.exs"
+    ]
+  },
+  {
+    "name": "area grows",
+    "file": "lib/break_fixture/shape.ex",
+    "from": "a * b",
+    "to": "a * b + 1",
+    "tests": [
+      "test/shape_test.exs"
+    ]
+  }
+]

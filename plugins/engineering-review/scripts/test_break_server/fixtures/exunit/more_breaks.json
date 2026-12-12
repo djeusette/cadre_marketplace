@@ -1,0 +1,92 @@
+[
+  {
+    "name": "twice becomes thrice",
+    "file": "lib/break_fixture/macros.ex",
+    "from": "defmacro twice",
+    "to": "defmacro thrice",
+    "tests": [
+      "test/macros_test.exs"
+    ]
+  },
+  {
+    "name": "counter starts at ten",
+    "file": "lib/break_fixture/counter.ex",
+    "from": "count: 0",
+    "to": "count: 10",
+    "tests": [
+      "test/tally_test.exs"
+    ]
+  },
+  {
+    "name": "greeting grows",
+    "file": "lib/break_fixture/greeting.txt",
+    "from": "Hello",
+    "to": "Hello there",
+    "tests": [
+      "test/greeting_test.exs"
+    ]
+  },
+  {
+    "name": "sample grows",
+    "file": "test/support/fixtures.ex",
+    "from": "def sample, do: 3",
+    "to": "def sample, do: 30",
+    "tests": [
+      "test/fixtures_test.exs"
+    ]
+  },
+  {
+    "name": "left sides grow",
+    "file": "lib/break_fixture/pair.ex",
+    "from": "def sides, do: 2",
+    "to": "def sides, do: 20",
+    "tests": [
+      "test/pair_test.exs"
+    ]
+  },
+  {
+    "name": "platforms drop vercel for the report",
+    "file": "lib/break_fixture/platforms.ex",
+    "from": "[:fly, :vercel]",
+    "to": "[:fly]",
+    "tests": [
+      "test/report_test.exs"
+    ]
+  },
+  {
+    "name": "counter starts at ten for the census",
+    "file": "lib/break_fixture/counter.ex",
+    "from": "count: 0",
+    "to": "count: 10",
+    "tests": [
+      "test/census_test.exs"
+    ]
+  },
+  {
+    "name": "platforms drop vercel for the snapshot",
+    "file": "lib/break_fixture/platforms.ex",
+    "from": "[:fly, :vercel]",
+    "to": "[:fly]",
+    "tests": [
+      "test/snapshot_test.exs"
+    ]
+  },
+  {
+    "name": "motto grows",
+    "file": "lib/break_fixture/motto.txt",
+    "from": "Keep going",
+    "to": "Keep going on",
+    "tests": [
+      "test/motto_test.exs"
+    ]
+  },
+  {
+    "name": "platforms drop vercel for the mirror",
+    "file": "lib/break_fixture/platforms.ex",
+    "from": "[:fly, :vercel]",
+    "to": "[:fly]",
+    "tests": [
+      "test/mirror_test.exs"
+    ]
+  }
+]

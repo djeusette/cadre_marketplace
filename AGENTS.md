@@ -9,6 +9,7 @@ Run each before a commit:
 - `python3 plugins/engineering-review/scripts/check_plugin.py plugin plugins/engineering-review`
 - `ruby test/check_version_bumps_test.rb`
 - `ruby plugins/engineering-review/scripts/test_break_check/all.rb`
+- `LANG=en_US.UTF-8 mise exec elixir@1.20.4-otp-29 erlang@29.0.6 -- ruby plugins/engineering-review/scripts/test_break_server/exunit/all.rb`. The ExUnit server's tests need Elixir 1.20, and the marketplace pins none.
 
 Every break-check command on the runner's own code uses this checkout's runner, not the installed one: `ruby plugins/engineering-review/scripts/break_check.rb`.
 

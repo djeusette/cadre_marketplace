@@ -54,6 +54,24 @@ jobs:
       - name: The break-check runner's tests
         run: ruby plugins/engineering-review/scripts/test_break_check/all.rb
 
+  exunit-server:
+    name: The ExUnit break-check server on Elixir 1.20
+    runs-on: ubuntu-latest
+    env:
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29.0.6"
+          elixir-version: "1.20.4"
+          version-type: strict
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - name: The ExUnit break-check server's tests
+        run: ruby plugins/engineering-review/scripts/test_break_server/exunit/all.rb
+
   old-ruby:
     name: The break-check runner refuses Ruby ${{ matrix.ruby-version }}
     runs-on: ubuntu-latest

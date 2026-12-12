@@ -141,8 +141,24 @@ The runner's Minitest tests are in `scripts/test_break_check/`, against a stub t
 - a run: `proven` lines printed first, an all-proven run starting no server, the server gone when a run returns, is refused or is interrupted while it starts or mid-chunk (no held proof in the ledger), a refusal before ready exiting 2, `--cold` on a breaks file and on a replay and refused elsewhere, a partition held elsewhere exiting 2;
 - the protocol kit: a fake server passing every check from any folder, each check failing on its own fault, an interrupted kit leaving no process, its refusals; and the Minitest fixture run end to end through the real command line.
 
-Once its tests are green, break-check the runner's own code with the runner of the same checkout, as the cadre marketplace's `AGENTS.md` says.
+The ExUnit server's tests are in `scripts/test_break_server/exunit/`, apart from the runner's since they need Elixir 1.20, and `all.rb` there runs them. They run on copies of the Mix fixture in `scripts/test_break_server/fixtures/exunit/`, and compare the server's verdicts with cold runs':
+
+- `fixture_test.rb`: the fixture green cold, and each break's cold verdict;
+- `harness_test.rb`: a copy waits for a later second than its last compile before a break, since mix misses a swap made in that second that leaves the file the size mix recorded at that compile, an earlier break's size included;
+- `start_test.rb`: ready, a green and a red request, the project's `test_elixirc_options`, ExUnit's settings put back, EOF while it starts and between requests, `--warnings-as-errors`, an unknown argument or manifest shape, or a module that won't load, stopping it before ready;
+- `request_test.rb`: `0`, `1` with mix's compile banner, a test file that doesn't compile, `test/support`, an external resource, a path mix doesn't compile answered `cold`;
+- `restore_test.rb`: back to start after each break, an application's env a request set put back, the modules a break or a failed compile defined gone, a beam that won't load or was built from other code a death;
+- `replaced_test.rb`: a file a test requires required again, a module a test loads from other code and one mix didn't build put back from their beams, a change reaching a module the test helper replaced answered `cold`, and a change to a helper module with no beam a death;
+- `recompile_test.rb`: what it recompiles and in which order, a compile cycle answered `cold`;
+- `warnings_test.rb`: `--warnings-as-errors`, and the project's `elixirc_options`, as cold, a derived protocol implementation compiled again, a test file's own one and a test file redefining a module included;
+- `stored_warnings_test.rb`: the warnings mix stored printed as cold prints them;
+- `kit_test.rb`: the protocol kit;
+- `end_to_end_test.rb`, `end_to_end_more_test.rb`, `end_to_end_more_rest_test.rb` and `end_to_end_cold_test.rb`: the fixture's breaks files through the real command line, served and `--cold`, giving the same verdicts and proofs.
+
+Once the runner's tests are green, break-check its own code with the runner of the same checkout, as the cadre marketplace's `AGENTS.md` says.
 
 ## Reference implementation
 
 This plugin's `scripts/break_check.rb` and the files under `scripts/break_check/` (`breaks.rb`, `children.rb`, `classification.rb`, `cli.rb`, `cold_executor.rb`, `diff.rb`, `executor.rb`, `ledger.rb`, `partition_claims.rb`, `profile.rb`, `run.rb`, `scheduler.rb`, `server_executor.rb`, `server_process.rb`, `test_run.rb`, `tree_worker.rb`, `uncovered.rb`, `worker.rb`, `workspace.rb`), with their tests in `scripts/test_break_check/` and the protocol kit in `scripts/test_break_server/kit.rb`, beside the Minitest fixture the end-to-end test copies, ported from cadre's runner (djeusette/cadre#159). It is Ruby 3.2 or later, with the standard library only. Read it when the contract leaves a choice open; where the two disagree, the contract wins and the runner is fixed.
+
+The ExUnit server is `scripts/break_server/exunit.exs`, Elixir 1.20 with its standard library, Mix and ExUnit only, with its tests in `scripts/test_break_server/exunit/`. [server.md](server.md#the-exunit-server) says how a profile uses it.
