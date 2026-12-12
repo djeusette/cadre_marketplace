@@ -119,7 +119,7 @@ It compiles under the project's `elixirc_options`, as mix does, and recompiles a
 
 It exits, a death the runner reruns cold, when it can't put a module back: a beam that won't load, an md5 unlike the start's, a module the test helper compiled in memory that changed or is gone.
 
-Its output differs from a cold run's in lines no verdict reads: a warning's location line names the app and its version, such as `(break_fixture 0.1.0)`, since the app is loaded; a test file that doesn't compile prints no `Running ExUnit with seed` line before its error; and the `Running ExUnit` line shows the `max_cases` a test file's own `ExUnit.configure` sets.
+Its output differs from a cold run's in lines no verdict reads: a warning's location line names the app and its version, such as `(break_fixture 0.1.0)`, since the app is loaded; a test file that doesn't compile prints no `Running ExUnit with seed` line before its error; the `Running ExUnit` line shows the `max_cases` a test file's own `ExUnit.configure` sets; and a test file that redefines a module the request compiled warns `redefining module` with `(current version defined in memory)`, where cold names the beam it loaded the module from.
 
 After each request it puts back the modules the request changed and the env of every application loaded at its start, as the test helper left them. Its limits:
 
