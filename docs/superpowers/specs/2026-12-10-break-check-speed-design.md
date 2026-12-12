@@ -326,7 +326,7 @@ Extensive means each of these, all in CI, one job per stack:
 - **Deployable alone:** unused until a profile names it.
 - **Consumers:** none yet.
 - **Code files:** about 5 — `exunit.exs`, `.break-check.json`, the CI workflow, `plugin.json`, `marketplace.json`.
-- [ ] PR
+- [x] PR djeusette/cadre_marketplace#58
 
 ### Increment 3 — cadre and colette-api use the ExUnit server (cadre, colette-api)
 
